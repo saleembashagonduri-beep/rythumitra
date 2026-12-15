@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "installCommand": "cd frontend && npm install",
+  "buildCommand": "cd frontend && npm run build",
+  "outputDirectory": "frontend/dist",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/**"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/((?!index$|index/|index\\.py$|index\\.py/).*)",
+      "destination": "/api/index?__rm_path=/api/$1"
+    },
+    {
+      "source": "/uploads/(.*)",
+      "destination": "/api/index?__rm_path=/uploads/$1"
+    },
+    {
+      "source": "/((?!api$|api/|uploads$|uploads/|assets$|assets/|.*\\..*).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
