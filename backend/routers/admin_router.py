@@ -6,12 +6,16 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import hash_password
+from auth import hash_password, require_admin
 from database import get_db
 from models import DiseaseScan, Farm, KnowledgeArticle, User
 from schemas import AdminContentCreate, AdminContentUpdate, AdminUserCreate, AdminUserStatusUpdate
 
-router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+router = APIRouter(
+    prefix="/api/v1/admin",
+    tags=["admin"],
+    dependencies=[Depends(require_admin)],
+)
 
 
 @router.get("/overview")
