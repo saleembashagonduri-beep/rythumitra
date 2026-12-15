@@ -28,6 +28,12 @@ def client():
             pass
 
 
+def _auth_headers(client: TestClient, email: str, password: str) -> dict:
+    res = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+
 def test_health_and_country_config(client: TestClient):
     r = client.get("/api/v1/health")
     assert r.status_code == 200
@@ -36,6 +42,28 @@ def test_health_and_country_config(client: TestClient):
     cfg = client.get("/api/v1/config/country/IN")
     assert cfg.status_code == 200
     assert cfg.json()["currency_code"] == "INR"
+
+
+def test_auth_and_rbac_enforcement(client: TestClient):
+    # Unauthenticated private & admin endpoints must return 401
+    for path in (
+        "/api/v1/auth/me",
+        "/api/v1/dashboard",
+        "/api/v1/farms",
+        "/api/v1/admin/overview",
+        "/api/v1/admin/users",
+        "/api/v1/admin/export",
+    ):
+        assert client.get(path).status_code == 401, path
+
+    # Non-admin farmer must receive 403 on admin routes
+    farmer_headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+    for admin_path in ("/api/v1/admin/overview", "/api/v1/admin/users", "/api/v1/admin/export"):
+        assert client.get(admin_path, headers=farmer_headers).status_code == 403, admin_path
+
+    # Admin user succeeds on admin routes
+    admin_headers = _auth_headers(client, "admin@rythumitra.ag", "admin1234")
+    assert client.get("/api/v1/admin/overview", headers=admin_headers).status_code == 200
 
 
 def test_register_login_and_onboarding(client: TestClient):
@@ -85,7 +113,8 @@ def test_register_login_and_onboarding(client: TestClient):
 
 
 def test_seeded_dashboard_farms_and_crops(client: TestClient):
-    dash = client.get("/api/v1/dashboard")
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+    dash = client.get("/api/v1/dashboard", headers=headers)
     assert dash.status_code == 200
     body = dash.json()
     assert body["greeting_name"] == "Arjun"
@@ -93,6 +122,7 @@ def test_seeded_dashboard_farms_and_crops(client: TestClient):
 
     created_farm = client.post(
         "/api/v1/farms",
+        headers=headers,
         json={"name": "East Orchard", "location": "Khammam", "area_ha": 5.2, "farming_type": "Organic farming"},
     )
     assert created_farm.status_code == 201
@@ -100,19 +130,22 @@ def test_seeded_dashboard_farms_and_crops(client: TestClient):
 
     created_crop = client.post(
         "/api/v1/crops",
+        headers=headers,
         json={"name": "Turmeric", "field_name": "East Orchard", "area_ha": 2.4},
     )
     assert created_crop.status_code == 201
     crop_id = created_crop.json()["crop"]["id"]
 
-    detail = client.get(f"/api/v1/crops/{crop_id}")
+    detail = client.get(f"/api/v1/crops/{crop_id}", headers=headers)
     assert detail.status_code == 200
     assert detail.json()["crop"]["name"] == "Turmeric"
 
 
 def test_disease_scan_crop_specific_and_upload(client: TestClient):
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
     r_rice = client.post(
         "/api/v1/disease/analyze",
+        headers=headers,
         data={"crop_type": "Rice"},
         files={"image": ("rice-leaf.jpg", b"fake-jpeg-bytes", "image/jpeg")},
     )
@@ -122,14 +155,16 @@ def test_disease_scan_crop_specific_and_upload(client: TestClient):
     assert scan["image_filename"] == "rice-leaf.jpg"
     assert scan["image_url"].startswith("/uploads/")
 
-    scans = client.get("/api/v1/disease/scans")
+    scans = client.get("/api/v1/disease/scans", headers=headers)
     assert scans.status_code == 200
     assert any(s["image_filename"] == "rice-leaf.jpg" for s in scans.json()["scans"])
 
 
 def test_soil_weather_markets_and_assistant(client: TestClient):
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
     soil = client.post(
         "/api/v1/soil/samples",
+        headers=headers,
         json={
             "field_name": "South Block",
             "soil_type": "Black cotton soil",
@@ -143,19 +178,20 @@ def test_soil_weather_markets_and_assistant(client: TestClient):
     assert soil.status_code == 201
     assert soil.json()["sample"]["overall_score"] >= 90
 
-    weather = client.get("/api/v1/weather")
+    weather = client.get("/api/v1/weather", headers=headers)
     assert weather.status_code == 200
     assert weather.json()["weather"]["temp_c"] == 28
 
-    markets = client.get("/api/v1/markets?currency=USD")
+    markets = client.get("/api/v1/markets?currency=USD", headers=headers)
     assert markets.status_code == 200
     assert markets.json()["currency_symbol"] == "$"
 
-    convs = client.get("/api/v1/assistant/conversations")
+    convs = client.get("/api/v1/assistant/conversations", headers=headers)
     assert convs.status_code == 200
     conv_id = convs.json()["conversations"][0]["id"]
     msg = client.post(
         f"/api/v1/assistant/conversations/{conv_id}/messages",
+        headers=headers,
         json={"content": "When should I irrigate?"},
     )
     assert msg.status_code == 200
@@ -163,19 +199,24 @@ def test_soil_weather_markets_and_assistant(client: TestClient):
 
 
 def test_calendar_community_schemes_contact_and_admin(client: TestClient):
+    farmer_headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+    admin_headers = _auth_headers(client, "admin@rythumitra.ag", "admin1234")
+
     act = client.post(
         "/api/v1/calendar/activities",
+        headers=farmer_headers,
         json={"title": "Neem spray", "category": "scan-event", "activity_date": "2026-06-20", "activity_time": "6:00 PM"},
     )
     assert act.status_code == 201
 
     post = client.post(
         "/api/v1/community/posts",
+        headers=farmer_headers,
         json={"content": "Mulching helped hold moisture all week!", "group_name": "Telangana Rice Growers"},
     )
     assert post.status_code == 201
     post_id = post.json()["post"]["id"]
-    liked = client.post(f"/api/v1/community/posts/{post_id}/like")
+    liked = client.post(f"/api/v1/community/posts/{post_id}/like", headers=farmer_headers)
     assert liked.status_code == 200
     assert liked.json()["post"]["likes_count"] == 1
 
@@ -185,64 +226,218 @@ def test_calendar_community_schemes_contact_and_admin(client: TestClient):
     )
     assert contact.status_code == 201
 
-    admin_users = client.get("/api/v1/admin/users")
+    admin_users = client.get("/api/v1/admin/users", headers=admin_headers)
     assert admin_users.status_code == 200
-    assert len(admin_users.json()["users"]) >= 4
+    assert len(admin_users.json()["users"]) >= 5
 
-    export = client.get("/api/v1/admin/export")
+    export = client.get("/api/v1/admin/export", headers=admin_headers)
     assert export.status_code == 200
     assert "Arjun Reddy" in export.text
 
 
 def test_extended_endpoints_and_persistence(client: TestClient):
-    # Profile update
+    farmer_headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+    admin_headers = _auth_headers(client, "admin@rythumitra.ag", "admin1234")
+
     prof = client.put(
         "/api/v1/auth/profile",
+        headers=farmer_headers,
         json={"district": "Hanamkonda", "preferred_language": "తెలుగు"},
     )
     assert prof.status_code == 200
     assert prof.json()["user"]["district"] == "Hanamkonda"
 
-    # Soil report upload
     soil_up = client.post(
         "/api/v1/soil/upload",
+        headers=farmer_headers,
         data={"field_name": "North Field"},
         files={"report": ("lab-report.pdf", b"%PDF-1.4 demo", "application/pdf")},
     )
     assert soil_up.status_code == 201
     assert soil_up.json()["sample"]["report_filename"] == "lab-report.pdf"
 
-    # Market alert
     alert = client.post(
         "/api/v1/markets/alerts",
+        headers=farmer_headers,
         json={"crop_name": "Basmati Rice", "target_price": 3500},
     )
     assert alert.status_code == 201
 
-    # Scheme apply & notifications
-    schemes = client.get("/api/v1/schemes")
+    schemes = client.get("/api/v1/schemes", headers=farmer_headers)
     assert schemes.status_code == 200
     sid = schemes.json()["schemes"][0]["id"]
-    applied = client.post(f"/api/v1/schemes/{sid}/apply")
+    applied = client.post(f"/api/v1/schemes/{sid}/apply", headers=farmer_headers)
     assert applied.status_code == 201
 
-    notifs = client.get("/api/v1/notifications")
+    notifs = client.get("/api/v1/notifications", headers=farmer_headers)
     assert notifs.status_code == 200
     if notifs.json()["notifications"]:
         nid = notifs.json()["notifications"][0]["id"]
-        assert client.patch(f"/api/v1/notifications/{nid}/read").status_code == 200
+        assert client.patch(f"/api/v1/notifications/{nid}/read", headers=farmer_headers).status_code == 200
 
-    # Admin create user & content
     new_u = client.post(
         "/api/v1/admin/users",
+        headers=admin_headers,
         json={"full_name": "Priya Nair", "email": "priya@rythumitra.ag", "country": "India", "role": "Expert"},
     )
     assert new_u.status_code == 201
 
     new_c = client.post(
         "/api/v1/admin/content",
+        headers=admin_headers,
         json={"title": "Drip Fertigation Guide", "content_type": "Article", "author": "Dr. Maya Rao"},
     )
     assert new_c.status_code == 201
     cid = new_c.json()["item"]["id"]
-    assert client.patch(f"/api/v1/admin/content/{cid}", json={"status": "Published"}).status_code == 200
+    assert client.patch(f"/api/v1/admin/content/{cid}", headers=admin_headers, json={"status": "Published"}).status_code == 200
+
+
+def test_supabase_postgres_url_normalization():
+    from database import normalize_database_url
+
+    assert (
+        normalize_database_url("postgres://user:pass@host:5432/postgres")
+        == "postgresql+psycopg://user:pass@host:5432/postgres"
+    )
+    assert (
+        normalize_database_url("postgresql://user:pass@host:5432/postgres?sslmode=require")
+        == "postgresql+psycopg://user:pass@host:5432/postgres?sslmode=require"
+    )
+    assert (
+        normalize_database_url("postgresql://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres")
+        == "postgresql+psycopg://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
+    )
+    assert (
+        normalize_database_url(
+            "postgresql+asyncpg://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1"
+        )
+        == "postgresql+psycopg://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require"
+    )
+    assert (
+        normalize_database_url("postgresql+psycopg2://user:pass@host:5432/db?pgbouncer=true&connect_timeout=5")
+        == "postgresql+psycopg://user:pass@host:5432/db?connect_timeout=5"
+    )
+
+
+def test_vercel_api_entrypoint_path_restoration(client: TestClient):
+    root_dir = Path(__file__).resolve().parents[2]
+    if str(root_dir) not in sys.path:
+        sys.path.insert(0, str(root_dir))
+
+    from api.index import app as vercel_app
+
+    with TestClient(vercel_app) as vc:
+        headers = _auth_headers(vc, "arjun@rythumitra.ag", "farmer123")
+
+        r1 = vc.get("/api/v1/health")
+        assert r1.status_code == 200
+        assert r1.json()["status"] == "ok"
+
+        r2 = vc.get("/api/index?__rm_path=/api/v1/health")
+        assert r2.status_code == 200
+        assert r2.json()["status"] == "ok"
+
+        r3 = vc.get("/api/index?country=India&currency=USD&__rm_path=/api/v1/markets", headers=headers)
+        assert r3.status_code == 200
+        assert r3.json()["currency_symbol"] == "$"
+
+        r4 = vc.get("/api/index", headers={"x-matched-path": "/api/v1/weather", **headers})
+        assert r4.status_code == 200
+        assert r4.json()["weather"]["temp_c"] == 28
+
+        r5 = vc.get("/api/index?q=&status_filter=&__rm_path=/api/v1/farms", headers=headers)
+        assert r5.status_code == 200
+        assert len(r5.json()["farms"]) >= 3
+
+        up = vc.post(
+            "/api/index?__rm_path=/api/v1/disease/analyze",
+            headers=headers,
+            data={"crop_type": "Rice"},
+            files={"image": ("vercel-leaf.jpg", b"fake-jpeg-bytes", "image/jpeg")},
+        )
+        assert up.status_code == 201
+        img_url = up.json()["scan"]["image_url"]
+        assert img_url.startswith("/uploads/")
+        fetched = vc.get(f"/api/index?__rm_path={img_url}")
+        assert fetched.status_code == 200
+        assert fetched.content == b"fake-jpeg-bytes"
+
+        r6 = vc.get("/api/index.py", headers={"x-forwarded-uri": "/api/v1/config/country/IN?ignored=1"})
+        assert r6.status_code == 200
+        assert r6.json()["currency_code"] == "INR"
+
+        r7 = vc.get("/", headers={"x-original-uri": "/api/v1/health"})
+        assert r7.status_code == 200
+        assert r7.json()["status"] == "ok"
+
+        r404 = vc.get("/api/index?__rm_path=/api/v1/does-not-exist")
+        assert r404.status_code == 404
+
+
+def test_vercel_middleware_clears_root_path_and_serverless_nullpool():
+    import asyncio
+    from main import VercelRewritePathMiddleware, app
+
+    captured = {}
+
+    async def dummy_asgi(scope, receive, send):
+        captured["path"] = scope["path"]
+        captured["root_path"] = scope.get("root_path")
+        captured["query_string"] = scope.get("query_string")
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    mw = VercelRewritePathMiddleware(dummy_asgi)
+    messages = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(msg):
+        messages.append(msg)
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/index",
+        "root_path": "/api",
+        "query_string": b"__rm_path=/api/v1/health&foo=bar",
+        "headers": [],
+    }
+    asyncio.run(mw(scope, receive, send))
+    assert captured["path"] == "/api/v1/health"
+    assert captured["root_path"] == ""
+    assert captured["query_string"] == b"foo=bar"
+    assert app is not None
+
+
+def test_models_utcnow_is_naive_utc_and_vercel_json_valid():
+    import json
+    import re
+    from models import utcnow
+
+    dt = utcnow()
+    assert dt.tzinfo is None
+
+    root_dir = Path(__file__).resolve().parents[2]
+    cfg = json.loads((root_dir / "vercel.json").read_text(encoding="utf-8"))
+    assert cfg["outputDirectory"] == "frontend/dist"
+    assert cfg["functions"]["api/index.py"]["includeFiles"] == "backend/**"
+
+    api_rule = cfg["rewrites"][0]["source"]
+    spa_rule = cfg["rewrites"][2]["source"]
+    assert api_rule == "/api/((?!index$|index/|index\\.py$|index\\.py/).*)"
+    api_re = re.compile(f"^{api_rule}$")
+    assert api_re.match("/api/v1/health") is not None
+    assert api_re.match("/api/index") is None
+    assert api_re.match("/api/index.py") is None
+    assert api_re.match("/api/index/sub") is None
+
+    spa_re = re.compile(f"^{spa_rule}$")
+    assert spa_re.match("/") is not None
+    assert spa_re.match("/dashboard") is not None
+    assert spa_re.match("/api/v1/health") is None
+    assert spa_re.match("/api") is None
+    assert spa_re.match("/uploads/scan.jpg") is None
+    assert spa_re.match("/assets/index.js") is None
+    assert spa_re.match("/favicon.png") is None
