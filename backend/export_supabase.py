@@ -57,6 +57,8 @@ def main():
             idx_sql = idx_sql.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
             idx_sql = idx_sql.replace("CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS ", 1)
             lines.append(idx_sql + ";")
+        # Enable Row Level Security so public anon PostgREST access is blocked by default
+        lines.append(f'ALTER TABLE "{table.name}" ENABLE ROW LEVEL SECURITY;')
         lines.append("")
 
     # 2. Data INSERT statements from rythu_mitra.db

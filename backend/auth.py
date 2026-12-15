@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -13,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import get_db
 from models import User
 
-SECRET_KEY = os.getenv("RYTHU_SECRET_KEY", "rythu-mitra-local-dev-secret-key-2026-change-in-prod")
+logger = logging.getLogger("rythu_mitra.auth")
+
+_DEV_FALLBACK_SECRET = "rythu-mitra-local-dev-secret-key-2026-change-in-prod"
+SECRET_KEY = (os.getenv("RYTHU_SECRET_KEY") or "").strip() or _DEV_FALLBACK_SECRET
+if os.getenv("VERCEL") and SECRET_KEY == _DEV_FALLBACK_SECRET:
+    logger.warning("RYTHU_SECRET_KEY is not set in production; set RYTHU_SECRET_KEY in Vercel environment variables.")
+
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_HOURS = 24 * 7
 
@@ -75,34 +82,33 @@ async def get_current_user(
     authorization: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        try:
-            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-            user_id = int(payload["sub"])
-        except Exception as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired authentication token",
-            ) from exc
-        result = await db.execute(select(User).where(User.id == user_id))
-        user = result.scalar_one_or_none()
-        if not user:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-        return user
-
-    # Fallback to seeded primary farmer account for unauthenticated demo/direct hash-route visits
-    result = await db.execute(select(User).where(User.email == "arjun@rythumitra.ag"))
-    demo_user = result.scalar_one_or_none()
-    if demo_user:
-        return demo_user
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-
-
-async def get_strict_user(
-    authorization: Optional[str] = Header(default=None),
-    db: AsyncSession = Depends(get_db),
-) -> User:
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
-    return await get_current_user(authorization=authorization, db=db)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+        )
+
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id = int(payload["sub"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired authentication token",
+        ) from exc
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    return user
+
+
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    if (current_user.role or "").lower() not in ("admin", "administrator"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required",
+        )
+    return current_user

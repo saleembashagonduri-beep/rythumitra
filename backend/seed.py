@@ -162,7 +162,21 @@ async def seed_database(db: AsyncSession):
         main_crops=["Rice", "Vegetables"],
         joined_label="16 Jun 2026",
     )
-    db.add_all([arjun, amara, carlos, maya_org])
+    admin_user = User(
+        full_name="Dr. Maya Rao",
+        email="admin@rythumitra.ag",
+        phone="+91 40 4567 8900",
+        password_hash=hash_password("admin1234"),
+        role="Admin",
+        status="Active",
+        country="India",
+        state="Telangana",
+        district="Hyderabad",
+        farming_type="Platform Administration",
+        main_crops=["Rice", "Cotton"],
+        joined_label="01 Mar 2024",
+    )
+    db.add_all([arjun, amara, carlos, maya_org, admin_user])
     await db.flush()
 
     # 3. Farms for Arjun

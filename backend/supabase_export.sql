@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS community_groups (
 	PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS ix_community_groups_id ON community_groups (id);
+ALTER TABLE "community_groups" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS contact_messages (
 	id SERIAL NOT NULL, 
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS contact_messages (
 	PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS ix_contact_messages_id ON contact_messages (id);
+ALTER TABLE "contact_messages" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS country_configs (
 	iso_code VARCHAR(8) NOT NULL, 
@@ -45,6 +47,7 @@ CREATE TABLE IF NOT EXISTS country_configs (
 	language_provider VARCHAR(40), 
 	PRIMARY KEY (iso_code)
 );
+ALTER TABLE "country_configs" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS government_schemes (
 	id SERIAL NOT NULL, 
@@ -59,6 +62,7 @@ CREATE TABLE IF NOT EXISTS government_schemes (
 	PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS ix_government_schemes_id ON government_schemes (id);
+ALTER TABLE "government_schemes" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS knowledge_articles (
 	id SERIAL NOT NULL, 
@@ -75,6 +79,7 @@ CREATE TABLE IF NOT EXISTS knowledge_articles (
 	PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS ix_knowledge_articles_id ON knowledge_articles (id);
+ALTER TABLE "knowledge_articles" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS market_prices (
 	id SERIAL NOT NULL, 
@@ -91,6 +96,7 @@ CREATE TABLE IF NOT EXISTS market_prices (
 	PRIMARY KEY (id)
 );
 CREATE INDEX IF NOT EXISTS ix_market_prices_id ON market_prices (id);
+ALTER TABLE "market_prices" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS users (
 	id SERIAL NOT NULL, 
@@ -118,8 +124,9 @@ CREATE TABLE IF NOT EXISTS users (
 	created_at TIMESTAMP WITHOUT TIME ZONE, 
 	PRIMARY KEY (id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email);
 CREATE INDEX IF NOT EXISTS ix_users_id ON users (id);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email);
+ALTER TABLE "users" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS weather_snapshots (
 	id SERIAL NOT NULL, 
@@ -149,6 +156,7 @@ CREATE TABLE IF NOT EXISTS weather_snapshots (
 	UNIQUE (location)
 );
 CREATE INDEX IF NOT EXISTS ix_weather_snapshots_id ON weather_snapshots (id);
+ALTER TABLE "weather_snapshots" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS ai_conversations (
 	id SERIAL NOT NULL, 
@@ -163,6 +171,7 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
 );
 CREATE INDEX IF NOT EXISTS ix_ai_conversations_id ON ai_conversations (id);
 CREATE INDEX IF NOT EXISTS ix_ai_conversations_user_id ON ai_conversations (user_id);
+ALTER TABLE "ai_conversations" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS community_posts (
 	id SERIAL NOT NULL, 
@@ -182,6 +191,7 @@ CREATE TABLE IF NOT EXISTS community_posts (
 	FOREIGN KEY(user_id) REFERENCES users (id)
 );
 CREATE INDEX IF NOT EXISTS ix_community_posts_id ON community_posts (id);
+ALTER TABLE "community_posts" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS farms (
 	id SERIAL NOT NULL, 
@@ -201,6 +211,7 @@ CREATE TABLE IF NOT EXISTS farms (
 );
 CREATE INDEX IF NOT EXISTS ix_farms_user_id ON farms (user_id);
 CREATE INDEX IF NOT EXISTS ix_farms_id ON farms (id);
+ALTER TABLE "farms" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS notifications (
 	id SERIAL NOT NULL, 
@@ -215,8 +226,9 @@ CREATE TABLE IF NOT EXISTS notifications (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id)
 );
-CREATE INDEX IF NOT EXISTS ix_notifications_user_id ON notifications (user_id);
 CREATE INDEX IF NOT EXISTS ix_notifications_id ON notifications (id);
+CREATE INDEX IF NOT EXISTS ix_notifications_user_id ON notifications (user_id);
+ALTER TABLE "notifications" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS price_alerts (
 	id SERIAL NOT NULL, 
@@ -232,6 +244,7 @@ CREATE TABLE IF NOT EXISTS price_alerts (
 );
 CREATE INDEX IF NOT EXISTS ix_price_alerts_user_id ON price_alerts (user_id);
 CREATE INDEX IF NOT EXISTS ix_price_alerts_id ON price_alerts (id);
+ALTER TABLE "price_alerts" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS scheme_applications (
 	id SERIAL NOT NULL, 
@@ -243,8 +256,9 @@ CREATE TABLE IF NOT EXISTS scheme_applications (
 	FOREIGN KEY(user_id) REFERENCES users (id), 
 	FOREIGN KEY(scheme_id) REFERENCES government_schemes (id)
 );
-CREATE INDEX IF NOT EXISTS ix_scheme_applications_id ON scheme_applications (id);
 CREATE INDEX IF NOT EXISTS ix_scheme_applications_user_id ON scheme_applications (user_id);
+CREATE INDEX IF NOT EXISTS ix_scheme_applications_id ON scheme_applications (id);
+ALTER TABLE "scheme_applications" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS ai_messages (
 	id SERIAL NOT NULL, 
@@ -255,8 +269,9 @@ CREATE TABLE IF NOT EXISTS ai_messages (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(conversation_id) REFERENCES ai_conversations (id)
 );
-CREATE INDEX IF NOT EXISTS ix_ai_messages_id ON ai_messages (id);
 CREATE INDEX IF NOT EXISTS ix_ai_messages_conversation_id ON ai_messages (conversation_id);
+CREATE INDEX IF NOT EXISTS ix_ai_messages_id ON ai_messages (id);
+ALTER TABLE "ai_messages" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS community_comments (
 	id SERIAL NOT NULL, 
@@ -269,8 +284,9 @@ CREATE TABLE IF NOT EXISTS community_comments (
 	FOREIGN KEY(post_id) REFERENCES community_posts (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id)
 );
-CREATE INDEX IF NOT EXISTS ix_community_comments_id ON community_comments (id);
 CREATE INDEX IF NOT EXISTS ix_community_comments_post_id ON community_comments (post_id);
+CREATE INDEX IF NOT EXISTS ix_community_comments_id ON community_comments (id);
+ALTER TABLE "community_comments" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS crops (
 	id SERIAL NOT NULL, 
@@ -298,9 +314,10 @@ CREATE TABLE IF NOT EXISTS crops (
 	FOREIGN KEY(user_id) REFERENCES users (id), 
 	FOREIGN KEY(farm_id) REFERENCES farms (id)
 );
-CREATE INDEX IF NOT EXISTS ix_crops_id ON crops (id);
-CREATE INDEX IF NOT EXISTS ix_crops_farm_id ON crops (farm_id);
 CREATE INDEX IF NOT EXISTS ix_crops_user_id ON crops (user_id);
+CREATE INDEX IF NOT EXISTS ix_crops_farm_id ON crops (farm_id);
+CREATE INDEX IF NOT EXISTS ix_crops_id ON crops (id);
+ALTER TABLE "crops" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS soil_samples (
 	id SERIAL NOT NULL, 
@@ -324,8 +341,9 @@ CREATE TABLE IF NOT EXISTS soil_samples (
 	FOREIGN KEY(user_id) REFERENCES users (id), 
 	FOREIGN KEY(farm_id) REFERENCES farms (id)
 );
-CREATE INDEX IF NOT EXISTS ix_soil_samples_id ON soil_samples (id);
 CREATE INDEX IF NOT EXISTS ix_soil_samples_user_id ON soil_samples (user_id);
+CREATE INDEX IF NOT EXISTS ix_soil_samples_id ON soil_samples (id);
+ALTER TABLE "soil_samples" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS calendar_activities (
 	id SERIAL NOT NULL, 
@@ -345,6 +363,7 @@ CREATE TABLE IF NOT EXISTS calendar_activities (
 );
 CREATE INDEX IF NOT EXISTS ix_calendar_activities_user_id ON calendar_activities (user_id);
 CREATE INDEX IF NOT EXISTS ix_calendar_activities_id ON calendar_activities (id);
+ALTER TABLE "calendar_activities" ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS disease_scans (
 	id SERIAL NOT NULL, 
@@ -367,8 +386,9 @@ CREATE TABLE IF NOT EXISTS disease_scans (
 	FOREIGN KEY(user_id) REFERENCES users (id), 
 	FOREIGN KEY(crop_id) REFERENCES crops (id)
 );
-CREATE INDEX IF NOT EXISTS ix_disease_scans_user_id ON disease_scans (user_id);
 CREATE INDEX IF NOT EXISTS ix_disease_scans_id ON disease_scans (id);
+CREATE INDEX IF NOT EXISTS ix_disease_scans_user_id ON disease_scans (user_id);
+ALTER TABLE "disease_scans" ENABLE ROW LEVEL SECURITY;
 
 -- Data for community_groups (3 rows)
 INSERT INTO "community_groups" ("id", "name", "members_label", "category", "description") VALUES (1, 'Telangana Rice Growers', '12k members', 'Rice', 'Regional paddy agronomy, monsoon planning, and APMC price updates.') ON CONFLICT ("id") DO NOTHING;
@@ -376,8 +396,9 @@ INSERT INTO "community_groups" ("id", "name", "members_label", "category", "desc
 INSERT INTO "community_groups" ("id", "name", "members_label", "category", "description") VALUES (3, 'Global Cotton Network', '28k members', 'Cotton', 'Drip irrigation, whitefly management, and lint quality benchmarks.') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"community_groups"', 'id'), COALESCE((SELECT MAX("id") FROM "community_groups"), 1), true);
 
--- Data for contact_messages (1 rows)
+-- Data for contact_messages (2 rows)
 INSERT INTO "contact_messages" ("id", "first_name", "last_name", "email", "contact_type", "message", "created_at") VALUES (1, 'Ravi', 'Kumar', 'ravi@farm.in', 'Farmer', 'Need soil kit info', '2026-12-04 06:58:55.483468') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "contact_messages" ("id", "first_name", "last_name", "email", "contact_type", "message", "created_at") VALUES (2, 'Kiran', '', 'kiran@farm.ag', 'Farmer', 'Testing E2E contact', '2026-12-14 08:54:00.077975') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"contact_messages"', 'id'), COALESCE((SELECT MAX("id") FROM "contact_messages"), 1), true);
 
 -- Data for country_configs (4 rows)
@@ -420,26 +441,28 @@ INSERT INTO "weather_snapshots" ("id", "location", "date_label", "temp_c", "feel
 INSERT INTO "weather_snapshots" ("id", "location", "date_label", "temp_c", "feels_like_c", "high_c", "low_c", "condition", "humidity_pct", "wind_kmh", "wind_dir", "rain_chance_pct", "rain_mm", "uv_index", "uv_note", "sunrise", "sunset", "farming_score", "condition_rating", "advisory_title", "advisory_body", "hourly", "forecast_7d") VALUES (2, 'Karimnagar, India', 'Tuesday, 18 June', 29, 31, 33, 25, 'Partly cloudy', 61, 14, 'From south', 25, '0.8 mm expected', '7 High', 'Protection advised', '5:39 AM', '6:49 PM', 84, 'Good conditions', 'Complete cotton foliar scouting before dusk', 'Moderate humidity favors early evening monitoring; avoid spraying during midday peak heat.', '[{"time": "Now", "temp": "29°", "rain": "10%", "icon": "spark"}, {"time": "11 AM", "temp": "30°", "rain": "10%", "icon": "spark"}, {"time": "12 PM", "temp": "31°", "rain": "15%", "icon": "spark"}, {"time": "1 PM", "temp": "32°", "rain": "15%", "icon": "spark"}, {"time": "2 PM", "temp": "33°", "rain": "20%", "icon": "cloud"}, {"time": "3 PM", "temp": "32°", "rain": "20%", "icon": "cloud"}, {"time": "4 PM", "temp": "31°", "rain": "25%", "icon": "cloud"}, {"time": "5 PM", "temp": "30°", "rain": "25%", "icon": "cloud"}]'::jsonb, '[{"day": "Tue", "condition": "Partly cloudy", "high": 33, "low": 25, "rain": "25%"}, {"day": "Wed", "condition": "Rain showers", "high": 29, "low": 23, "rain": "80%"}, {"day": "Thu", "condition": "Cloudy", "high": 29, "low": 23, "rain": "40%"}, {"day": "Fri", "condition": "Sunny", "high": 32, "low": 24, "rain": "10%"}, {"day": "Sat", "condition": "Clear", "high": 33, "low": 24, "rain": "10%"}, {"day": "Sun", "condition": "Sunny", "high": 33, "low": 25, "rain": "15%"}, {"day": "Mon", "condition": "Breezy", "high": 31, "low": 24, "rain": "30%"}]'::jsonb) ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"weather_snapshots"', 'id'), COALESCE((SELECT MAX("id") FROM "weather_snapshots"), 1), true);
 
--- Data for ai_conversations (5 rows)
+-- Data for ai_conversations (6 rows)
 INSERT INTO "ai_conversations" ("id", "user_id", "title", "bucket", "language", "created_at", "updated_at") VALUES (1, 1, 'Irrigation timing', 'TODAY', 'English', '2026-12-04 06:58:55.013951', '2026-12-04 06:58:55.013951') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_conversations" ("id", "user_id", "title", "bucket", "language", "created_at", "updated_at") VALUES (2, 1, 'Cotton leaf issue', 'TODAY', 'English', '2026-12-04 06:58:55.013951', '2026-12-04 06:58:55.013951') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_conversations" ("id", "user_id", "title", "bucket", "language", "created_at", "updated_at") VALUES (3, 1, 'Rice fertilizer plan', 'TODAY', 'English', '2026-12-04 06:58:55.013951', '2026-12-04 06:58:55.013951') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_conversations" ("id", "user_id", "title", "bucket", "language", "created_at", "updated_at") VALUES (4, 1, 'Monsoon crop planning', 'PREVIOUS', 'English', '2026-12-04 06:58:55.013951', '2026-12-04 06:58:55.013951') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_conversations" ("id", "user_id", "title", "bucket", "language", "created_at", "updated_at") VALUES (5, 1, 'Soil pH guidance', 'PREVIOUS', 'English', '2026-12-04 06:58:55.013951', '2026-12-04 06:58:55.013951') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "ai_conversations" ("id", "user_id", "title", "bucket", "language", "created_at", "updated_at") VALUES (6, 1, 'When should I irrigate?', 'TODAY', 'English', '2026-12-14 08:55:56.118724', '2026-12-14 08:55:57.620024') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"ai_conversations"', 'id'), COALESCE((SELECT MAX("id") FROM "ai_conversations"), 1), true);
 
 -- Data for community_posts (3 rows)
 INSERT INTO "community_posts" ("id", "user_id", "author_name", "author_initials", "avatar_variant", "group_name", "time_label", "content", "image_variant", "likes_count", "comments_count", "liked_by", "created_at") VALUES (1, 2, 'Sita Mendez', 'SM', 0, 'Cotton Growers', '2h', 'Has anyone tried drip irrigation with this cotton variety? We reduced water use by almost 30% this season.', 0, 124, 1, '[]'::jsonb, '2026-12-04 06:58:55.034854') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "community_posts" ("id", "user_id", "author_name", "author_initials", "avatar_variant", "group_name", "time_label", "content", "image_variant", "likes_count", "comments_count", "liked_by", "created_at") VALUES (2, 3, 'Joseph Kamau', 'JK', 1, 'Maize Farmers Kenya', '5h', 'Sharing today’s field progress after following Mitra’s nitrogen recommendation. The crop response has been excellent.', 1, 89, 1, '[]'::jsonb, '2026-12-04 06:58:55.034854') ON CONFLICT ("id") DO NOTHING;
-INSERT INTO "community_posts" ("id", "user_id", "author_name", "author_initials", "avatar_variant", "group_name", "time_label", "content", "image_variant", "likes_count", "comments_count", "liked_by", "created_at") VALUES (3, 1, 'Arjun Reddy', 'AR', 0, 'Telangana Rice Growers', 'Just now', 'Mulching helped hold moisture all week!', 0, 1, 0, '[1]'::jsonb, '2026-12-04 06:58:55.447463') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "community_posts" ("id", "user_id", "author_name", "author_initials", "avatar_variant", "group_name", "time_label", "content", "image_variant", "likes_count", "comments_count", "liked_by", "created_at") VALUES (3, 1, 'Arjun Reddy', 'AR', 0, 'Telangana Rice Growers', 'Just now', 'Mulching helped hold moisture all week!', 0, 0, 0, '[]'::jsonb, '2026-12-04 06:58:55.447463') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"community_posts"', 'id'), COALESCE((SELECT MAX("id") FROM "community_posts"), 1), true);
 
--- Data for farms (5 rows)
+-- Data for farms (6 rows)
 INSERT INTO "farms" ("id", "user_id", "name", "location", "state", "area_ha", "farming_type", "active_fields", "status", "progress_pct", "soil_type", "created_at") VALUES (1, 1, 'Green Valley Farm', 'Warangal', 'Telangana', 14.2, 'Mixed farming', 4, 'Active', 82, 'Loamy soil', '2026-12-04 06:58:55.006322') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "farms" ("id", "user_id", "name", "location", "state", "area_ha", "farming_type", "active_fields", "status", "progress_pct", "soil_type", "created_at") VALUES (2, 1, 'Riverside Fields', 'Karimnagar', 'Telangana', 9.6, 'Crop farming', 3, 'Attention', 69, 'Alluvial clay', '2026-12-04 06:58:55.006322') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "farms" ("id", "user_id", "name", "location", "state", "area_ha", "farming_type", "active_fields", "status", "progress_pct", "soil_type", "created_at") VALUES (3, 1, 'Hill View Plot', 'Warangal', 'Telangana', 4.6, 'Organic farming', 1, 'Active', 56, 'Red sandy loam', '2026-12-04 06:58:55.006322') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "farms" ("id", "user_id", "name", "location", "state", "area_ha", "farming_type", "active_fields", "status", "progress_pct", "soil_type", "created_at") VALUES (4, 5, 'Green Valley Farm', 'Nalgonda', 'Telangana', 6.4, 'Organic farming', 2, 'Active', 80, 'Loamy soil', '2026-12-04 06:58:55.168532') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "farms" ("id", "user_id", "name", "location", "state", "area_ha", "farming_type", "active_fields", "status", "progress_pct", "soil_type", "created_at") VALUES (5, 1, 'East Orchard', 'Khammam', 'Telangana', 5.2, 'Organic farming', 3, 'Active', 85, 'Loamy soil', '2026-12-04 06:58:55.256055') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "farms" ("id", "user_id", "name", "location", "state", "area_ha", "farming_type", "active_fields", "status", "progress_pct", "soil_type", "created_at") VALUES (6, 1, 'E2E Green Acres', 'Warangal', 'Telangana', 6.5, 'Mixed farming', 3, 'Active', 85, 'Loamy soil', '2026-12-14 08:54:31.186232') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"farms"', 'id'), COALESCE((SELECT MAX("id") FROM "farms"), 1), true);
 
 -- Data for notifications (4 rows)
@@ -460,7 +483,7 @@ INSERT INTO "scheme_applications" ("id", "user_id", "scheme_id", "status", "crea
 INSERT INTO "scheme_applications" ("id", "user_id", "scheme_id", "status", "created_at") VALUES (3, 1, 3, 'Under review', '2026-12-04 06:58:55.045855') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"scheme_applications"', 'id'), COALESCE((SELECT MAX("id") FROM "scheme_applications"), 1), true);
 
--- Data for ai_messages (13 rows)
+-- Data for ai_messages (16 rows)
 INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (1, 1, 'assistant', 'Good morning, Arjun. How can I help with your farm today?', '2026-12-04 06:58:55.026877') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (2, 2, 'user', 'My cotton leaves are curling upward near the edges. What should I check?', '2026-12-04 06:58:55.026877') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (3, 2, 'assistant', 'Upward leaf curl with vein yellowing often indicates Cotton leaf curl virus transmitted by whiteflies. Check leaf undersides and remove heavily affected plants early.', '2026-12-04 06:58:55.026877') ON CONFLICT ("id") DO NOTHING;
@@ -474,6 +497,9 @@ INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_
 INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (11, 1, 'assistant', 'Hello Arjun, Basmati Rice, Sweet Corn, Turmeric are progressing well. Your optimal irrigation window today is 5:30–7:00 PM, and Basmati Rice prices at Warangal APMC rose +4.2% to ₹3,240/q. Ask me about irrigation, soil NPK, disease scans, or market timing anytime.', '2026-12-04 07:29:09.465871') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (12, 1, 'user', 'today climate recoerds', '2026-12-04 07:29:25.291110') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (13, 1, 'assistant', 'Arjun, two items need attention today: (1) Cotton is flagged for a follow-up leaf scan at 6:15 PM, and (2) North Field potassium is 50 mg/kg (slightly low) — add 18–22 kg/ha muriate of potash before tomorrow''s rain.', '2026-12-04 07:29:25.324944') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (14, 6, 'assistant', 'Good morning, Arjun. How can I help with your farm today?', '2026-12-14 08:55:56.157731') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (15, 6, 'user', 'When should I irrigate?', '2026-12-14 08:55:57.590155') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "ai_messages" ("id", "conversation_id", "role", "content", "created_at") VALUES (16, 6, 'assistant', 'Based on your North Field conditions (28°C, 64% humidity, 12 km/h wind), I recommend irrigating between 5:30 and 7:00 PM today. This can reduce evaporation loss by about 18%.', '2026-12-14 08:55:57.621023') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"ai_messages"', 'id'), COALESCE((SELECT MAX("id") FROM "ai_messages"), 1), true);
 
 -- Data for community_comments (2 rows)
@@ -488,9 +514,10 @@ INSERT INTO "crops" ("id", "user_id", "farm_id", "name", "variety", "field_name"
 INSERT INTO "crops" ("id", "user_id", "farm_id", "name", "variety", "field_name", "area_ha", "planted_date", "planted_days_ago", "expected_harvest_date", "days_to_harvest", "growth_stage", "growth_pct", "health_status", "health_score", "expected_yield_t_ha", "yield_delta_note", "next_irrigation", "last_fertilizer", "timeline", "created_at") VALUES (4, 1, NULL, 'Turmeric', '', 'East Orchard', 2.4, '14 Jun', 46, '26 July 2026', 30, 'Vegetative', 45, 'Healthy', 92, 4.5, '+8% vs target', 'Tomorrow · 6:00 AM', '5 days · NPK 20:10:10', '[{"icon": "check", "stage": "Land preparation", "date": "Completed", "current": false}, {"icon": "check", "stage": "Sowing", "date": "Completed · 14 Jun", "current": false}, {"icon": "sprout", "stage": "Vegetative", "date": "Current stage", "current": true}, {"icon": "farm", "stage": "Harvest", "date": "Expected · 26 July 2026", "current": false}]'::jsonb, '2026-12-04 06:58:55.302330') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"crops"', 'id'), COALESCE((SELECT MAX("id") FROM "crops"), 1), true);
 
--- Data for soil_samples (2 rows)
+-- Data for soil_samples (3 rows)
 INSERT INTO "soil_samples" ("id", "user_id", "farm_id", "field_name", "soil_type", "tested_date", "overall_score", "condition_label", "ph_level", "nitrogen_mg_kg", "phosphorus_mg_kg", "potassium_mg_kg", "moisture_pct", "insight", "report_filename", "history_scores", "created_at") VALUES (1, 1, 1, 'North Field', 'Loamy soil', '12 Jun 2026', 82, 'Good condition', 6.8, 62.0, 48.0, 31.0, 38.0, 'Potassium is slightly below the ideal range. Add 18–22 kg/ha before the next irrigation.', 'north-field-june-2026.pdf', '[{"month": "Jan", "score": 45}, {"month": "Feb", "score": 58}, {"month": "Mar", "score": 52}, {"month": "Apr", "score": 67}, {"month": "May", "score": 74}, {"month": "Jun", "score": 82}]'::jsonb, '2026-12-04 06:58:55.021853') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "soil_samples" ("id", "user_id", "farm_id", "field_name", "soil_type", "tested_date", "overall_score", "condition_label", "ph_level", "nitrogen_mg_kg", "phosphorus_mg_kg", "potassium_mg_kg", "moisture_pct", "insight", "report_filename", "history_scores", "created_at") VALUES (2, 1, NULL, 'South Block', 'Black cotton soil', '18 Jun 2026', 98, 'Excellent condition', 6.6, 68.0, 52.0, 50.0, 42.0, 'All core nutrients and pH are balanced for vigorous crop growth.', '', '[{"month": "Jan", "score": 45}, {"month": "Feb", "score": 58}, {"month": "Mar", "score": 52}, {"month": "Apr", "score": 67}, {"month": "May", "score": 74}, {"month": "Jun", "score": 98}]'::jsonb, '2026-12-04 06:58:55.364170') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "soil_samples" ("id", "user_id", "farm_id", "field_name", "soil_type", "tested_date", "overall_score", "condition_label", "ph_level", "nitrogen_mg_kg", "phosphorus_mg_kg", "potassium_mg_kg", "moisture_pct", "insight", "report_filename", "history_scores", "created_at") VALUES (3, 1, NULL, 'South Block', 'Loamy soil', '18 Jun 2026', 90, 'Excellent condition', 6.8, 64.0, 50.0, 42.0, 40.0, 'Potassium is slightly below the ideal range. Add 18–22 kg/ha before the next irrigation.', '', '[{"month": "Jan", "score": 45}, {"month": "Feb", "score": 58}, {"month": "Mar", "score": 52}, {"month": "Apr", "score": 67}, {"month": "May", "score": 74}, {"month": "Jun", "score": 90}]'::jsonb, '2026-12-14 08:55:41.835168') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"soil_samples"', 'id'), COALESCE((SELECT MAX("id") FROM "soil_samples"), 1), true);
 
 -- Data for calendar_activities (7 rows)
@@ -503,9 +530,10 @@ INSERT INTO "calendar_activities" ("id", "user_id", "crop_id", "title", "categor
 INSERT INTO "calendar_activities" ("id", "user_id", "crop_id", "title", "category", "field_name", "activity_date", "activity_time", "status", "notes", "created_at") VALUES (7, 1, NULL, 'Neem spray', 'scan-event', 'North Field', '2026-06-20', '6:00 PM', 'planned', '', '2026-12-04 06:58:55.433576') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"calendar_activities"', 'id'), COALESCE((SELECT MAX("id") FROM "calendar_activities"), 1), true);
 
--- Data for disease_scans (2 rows)
+-- Data for disease_scans (3 rows)
 INSERT INTO "disease_scans" ("id", "user_id", "crop_id", "crop_type", "image_filename", "image_url", "file_size_label", "disease_name", "disease_category", "severity", "confidence_pct", "status_summary", "symptoms", "treatment", "prevention", "created_at") VALUES (1, 1, 2, 'Cotton', 'cotton-leaf-scan.jpg', '', '2.4 MB', 'Cotton leaf curl virus', 'Viral disease', 'Moderate', 94, 'Moderate attention needed — Early treatment can limit spread to nearby plants.', 'Upward curling, yellowing veins, and reduced leaf size.', 'Remove severely affected plants. Apply imidacloprid to control whitefly vectors.', 'Use resistant varieties and maintain a 2-week field monitoring schedule.', '2026-12-04 06:58:55.016949') ON CONFLICT ("id") DO NOTHING;
 INSERT INTO "disease_scans" ("id", "user_id", "crop_id", "crop_type", "image_filename", "image_url", "file_size_label", "disease_name", "disease_category", "severity", "confidence_pct", "status_summary", "symptoms", "treatment", "prevention", "created_at") VALUES (2, 1, NULL, 'Rice', 'rice-leaf.jpg', '/uploads/scan_7b9a9e65e0.jpg', '1 KB', 'Rice sheath blight', 'Fungal disease (Rhizoctonia solani)', 'Moderate', 92, 'Moderate attention needed — Treat before panicle emergence to protect yield.', 'Oval greenish-grey lesions near the waterline on leaf sheaths, expanding upward with dark brown borders.', 'Drain standing water temporarily and apply hexaconazole or azoxystrobin foliar spray as advised.', 'Avoid excessive nitrogen top-dressing, maintain wider row spacing, and clear bund weeds.', '2026-12-04 06:58:55.338627') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "disease_scans" ("id", "user_id", "crop_id", "crop_type", "image_filename", "image_url", "file_size_label", "disease_name", "disease_category", "severity", "confidence_pct", "status_summary", "symptoms", "treatment", "prevention", "created_at") VALUES (3, 1, NULL, 'Rice', 'rice-leaf-scan.jpg', '', '2.4 MB', 'Rice sheath blight', 'Fungal disease (Rhizoctonia solani)', 'Moderate', 92, 'Moderate attention needed — Treat before panicle emergence to protect yield.', 'Oval greenish-grey lesions near the waterline on leaf sheaths, expanding upward with dark brown borders.', 'Drain standing water temporarily and apply hexaconazole or azoxystrobin foliar spray as advised.', 'Avoid excessive nitrogen top-dressing, maintain wider row spacing, and clear bund weeds.', '2026-12-14 08:55:16.798765') ON CONFLICT ("id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('"disease_scans"', 'id'), COALESCE((SELECT MAX("id") FROM "disease_scans"), 1), true);
 
 COMMIT;
