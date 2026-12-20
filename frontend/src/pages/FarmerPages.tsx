@@ -7,6 +7,7 @@ import {
   CropItem,
   DiseaseScanItem,
   FarmItem,
+  LiveSoilTelemetry,
   setAuthToken,
   SoilSampleItem,
   UserProfile,
@@ -136,7 +137,10 @@ export function DashboardHome({
       />
       <div className="weather-banner">
         <div>
-          <span className="eyebrow light">TODAY · {wb.field}</span>
+          <span className="eyebrow light">
+            TODAY · {wb.field}
+            {wb.source ? ` · ${wb.source.toUpperCase()}` : ""}
+          </span>
           <strong>{wb.temp_c}°</strong>
           <p>
             {wb.condition} · Feels like {wb.feels_like_c}°
@@ -194,7 +198,7 @@ export function DashboardHome({
           icon="scan"
           label="Crop health"
           value={`${kpis.crop_health_pct}%`}
-          note="Excellent overall"
+          note={kpis.health_note || "Excellent overall"}
           tone="yellow"
         />
       </div>
@@ -358,6 +362,7 @@ export function GenericModule({
   const [statusFilter, setStatusFilter] = useState("All");
   const [farms, setFarms] = useState<FarmItem[]>([]);
   const [crops, setCrops] = useState<CropItem[]>([]);
+  const [liveAgro, setLiveAgro] = useState<any>(null);
   const [schemes, setSchemes] = useState<any[]>([]);
   const [schemeStats, setSchemeStats] = useState({ apps: 3, approved: 2 });
   const [articles, setArticles] = useState<any[]>([]);
@@ -383,6 +388,7 @@ export function GenericModule({
     } else if (page === "crops") {
       const r = await api.crops(q, statusFilter);
       setCrops(r.crops);
+      setLiveAgro(r.live_agro || null);
     } else if (page === "schemes") {
       const r = await api.schemes(q);
       setSchemes(r.schemes);
@@ -546,7 +552,15 @@ export function GenericModule({
 
   return (
     <>
-      <PageHeader page={page} action={headerAction} />
+      <PageHeader
+        page={page}
+        subtitleOverride={
+          page === "crops" && liveAgro?.weather_source
+            ? `Track every crop from planting through harvest · ${liveAgro.weather_source} (Soil moisture ${liveAgro.soil_moisture_pct ?? "--"}%)`
+            : undefined
+        }
+        action={headerAction}
+      />
       <div className="metrics-grid">
         {metrics.map(([i, l, v, n]) => (
           <MetricCard key={l} icon={i} label={l} value={v} note={n} />
@@ -615,7 +629,8 @@ export function GenericModule({
               <div>
                 <h3>{c.name}</h3>
                 <p>
-                  {c.growth_stage} · {c.growth_pct}% growth · {c.field_name} ({c.area_ha} ha)
+                  {c.growth_stage} · {c.growth_pct}% growth · {c.field_name} ({c.area_ha} ha) · Est.{" "}
+                  {c.adjusted_yield_t_ha ?? c.expected_yield_t_ha} t/ha
                 </p>
                 <div className="progress-track">
                   <span style={{ width: `${c.growth_pct}%` }} />
@@ -813,6 +828,7 @@ export function GenericModule({
 export function WeatherPage({ notify }: { notify: (msg: string) => void }) {
   const [locations, setLocations] = useState<string[]>(["Warangal, India", "Karimnagar, India"]);
   const [selectedLoc, setSelectedLoc] = useState("Warangal, India");
+  const [customCity, setCustomCity] = useState("");
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [show7Day, setShow7Day] = useState(false);
 
@@ -825,6 +841,13 @@ export function WeatherPage({ notify }: { notify: (msg: string) => void }) {
       })
       .catch(() => {});
   }, [selectedLoc]);
+
+  const searchCity = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customCity.trim()) return;
+    setSelectedLoc(customCity.trim());
+    setCustomCity("");
+  };
 
   const w = weather || {
     location: "Warangal, India",
@@ -877,18 +900,37 @@ export function WeatherPage({ notify }: { notify: (msg: string) => void }) {
     <>
       <PageHeader
         page="weather"
+        subtitleOverride={
+          w.source
+            ? `Hyperlocal forecast & 7-day weather predictor · ${w.source}${w.updated_at ? ` (${w.updated_at})` : ""}`
+            : undefined
+        }
         action={
-          <select
-            className="location-button"
-            value={selectedLoc}
-            onChange={(e) => setSelectedLoc(e.target.value)}
-          >
-            {locations.map((loc) => (
-              <option key={loc} value={loc}>
-                {loc}
-              </option>
-            ))}
-          </select>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <form onSubmit={searchCity} style={{ display: "flex", gap: 6 }}>
+              <input
+                className="rm-inline-select"
+                style={{ minWidth: 150, fontWeight: 500 }}
+                value={customCity}
+                onChange={(e) => setCustomCity(e.target.value)}
+                placeholder="Check any city..."
+              />
+              <Button type="submit" variant="secondary">
+                Go
+              </Button>
+            </form>
+            <select
+              className="location-button"
+              value={selectedLoc}
+              onChange={(e) => setSelectedLoc(e.target.value)}
+            >
+              {locations.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          </div>
         }
       />
       <section className="weather-main">
@@ -966,7 +1008,13 @@ export function WeatherPage({ notify }: { notify: (msg: string) => void }) {
       <section className="panel agri-alert">
         <Icon name="spark" />
         <div>
-          <span>MITRA FARMING ADVISORY</span>
+          <span>
+            MITRA FARMING ADVISORY
+            {w.et0_mm !== undefined
+              ? ` · ET0 ${w.et0_mm} mm/day · SOIL MOISTURE ${w.soil_moisture_pct ?? "--"}%`
+              : ""}
+            {w.agro ? ` · NASA SOLAR ${w.agro.avg_solar_mj_m2} MJ/m²` : ""}
+          </span>
           <h3>{w.advisory_title}</h3>
           <p>{w.advisory_body}</p>
         </div>
@@ -1200,6 +1248,11 @@ export function MarketsPage({ notify }: { notify: (msg: string) => void }) {
     <>
       <PageHeader
         page="markets"
+        subtitleOverride={
+          data?.market_source
+            ? `${data.market_source} · FX: ${data.fx_source || "Live"}`
+            : undefined
+        }
         action={
           <div className="market-selects" style={{ display: "flex", gap: 8 }}>
             <select
@@ -1525,6 +1578,7 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
 
 export function SoilPage({ notify }: { notify: (msg: string) => void }) {
   const [samples, setSamples] = useState<SoilSampleItem[]>([]);
+  const [liveTelemetry, setLiveTelemetry] = useState<LiveSoilTelemetry | null>(null);
   const [sampleModal, setSampleModal] = useState(false);
   const [form, setForm] = useState({
     field_name: "North Field",
@@ -1540,7 +1594,10 @@ export function SoilPage({ notify }: { notify: (msg: string) => void }) {
   const load = () =>
     api
       .soilSamples()
-      .then((r) => setSamples(r.samples))
+      .then((r) => {
+        setSamples(r.samples);
+        setLiveTelemetry(r.live_telemetry || null);
+      })
       .catch(() => {});
   useEffect(() => {
     load();
@@ -1627,6 +1684,9 @@ export function SoilPage({ notify }: { notify: (msg: string) => void }) {
           <h2>{latest.condition_label}</h2>
           <p>
             {latest.field_name} · {latest.soil_type} · Last tested {latest.tested_date}
+            {liveTelemetry
+              ? ` · Live satellite moisture: ${liveTelemetry.soil_moisture_pct}% · Soil temp: ${liveTelemetry.soil_temp_c}°C (${liveTelemetry.source})`
+              : ""}
           </p>
         </div>
         <div className="soil-note">
@@ -1838,9 +1898,11 @@ export function CropDetails({
     notify("Activity added for " + crop.name);
   };
 
-  const c = crop || {
+  const c: CropItem = crop || {
     id: 1,
+    farm_id: 1,
     name: "Basmati Rice",
+    variety: "Pusa 1121",
     field_name: "North Field",
     area_ha: 14.2,
     planted_date: "14 Jun",
@@ -1924,8 +1986,12 @@ export function CropDetails({
         <MetricCard
           icon="chart"
           label="Expected yield"
-          value={`${c.expected_yield_t_ha} t/ha`}
-          note={c.yield_delta_note}
+          value={`${c.adjusted_yield_t_ha ?? c.expected_yield_t_ha} t/ha`}
+          note={
+            c.live_telemetry
+              ? `${c.yield_delta_note} · ${c.live_telemetry.weather_source}`
+              : c.yield_delta_note
+          }
         />
       </div>
 
