@@ -105,10 +105,19 @@ export interface CropItem {
   health_status: string;
   health_score: number;
   expected_yield_t_ha: number;
+  adjusted_yield_t_ha?: number;
   yield_delta_note: string;
   next_irrigation: string;
   last_fertilizer: string;
   timeline: CropTimelineItem[];
+  live_telemetry?: {
+    weather_source: string;
+    temp_c: number;
+    soil_moisture_pct: number;
+    et0_mm: number;
+    advisory: string;
+    avg_solar_mj_m2?: number | null;
+  };
 }
 
 export interface DiseaseScanItem {
@@ -148,6 +157,8 @@ export interface SoilSampleItem {
 
 export interface WeatherData {
   location: string;
+  source?: string;
+  updated_at?: string;
   date_label: string;
   temp_c: number;
   feels_like_c: number;
@@ -167,8 +178,39 @@ export interface WeatherData {
   condition_rating: string;
   advisory_title: string;
   advisory_body: string;
+  soil_moisture_pct?: number;
+  soil_temp_c?: number;
+  et0_mm?: number;
+  agro?: {
+    source: string;
+    avg_temp_c: number;
+    avg_humidity_pct: number;
+    rain_7d_mm: number;
+    avg_solar_mj_m2: number;
+    yield_factor: number;
+  } | null;
   hourly: { time: string; temp: string; rain: string; icon: string }[];
-  forecast_7d: { day: string; condition: string; high: number; low: number; rain: string }[];
+  forecast_7d: {
+    day: string;
+    date?: string;
+    condition: string;
+    high: number;
+    low: number;
+    rain: string;
+    rain_mm?: number;
+  }[];
+}
+
+export interface LiveSoilTelemetry {
+  source: string;
+  location: string;
+  soil_moisture_pct: number;
+  soil_temp_c: number;
+  et0_mm: number;
+  soilgrids_ph?: number | null;
+  soilgrids_nitrogen_g_kg?: number | null;
+  soilgrids_organic_carbon_g_kg?: number | null;
+  updated_at: string;
 }
 
 export interface MarketPriceItem {
@@ -257,7 +299,7 @@ export const api = {
   createFarm: (payload: Record<string, unknown>) =>
     request<{ farm: FarmItem }>("/api/v1/farms", { method: "POST", body: JSON.stringify(payload) }),
   crops: (q = "", statusFilter = "") =>
-    request<{ crops: CropItem[] }>(
+    request<{ crops: CropItem[]; live_agro?: any }>(
       `/api/v1/crops?q=${encodeURIComponent(q)}&status_filter=${encodeURIComponent(statusFilter)}`,
     ),
   createCrop: (payload: Record<string, unknown>) =>
@@ -280,7 +322,10 @@ export const api = {
       body: fd,
     });
   },
-  soilSamples: () => request<{ samples: SoilSampleItem[] }>("/api/v1/soil/samples"),
+  soilSamples: () =>
+    request<{ samples: SoilSampleItem[]; live_telemetry?: LiveSoilTelemetry | null }>(
+      "/api/v1/soil/samples",
+    ),
   createSoilSample: (payload: Record<string, unknown>) =>
     request<{ sample: SoilSampleItem }>("/api/v1/soil/samples", {
       method: "POST",
