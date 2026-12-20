@@ -11,6 +11,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 TEST_DB_FILE = BACKEND_DIR / "test_rythu_mitra.db"
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_FILE.as_posix()}"
+os.environ["DISABLE_LIVE_APIS"] = "1"
 
 from main import app  # noqa: E402
 
@@ -441,3 +442,158 @@ def test_models_utcnow_is_naive_utc_and_vercel_json_valid():
     assert spa_re.match("/uploads/scan.jpg") is None
     assert spa_re.match("/assets/index.js") is None
     assert spa_re.match("/favicon.png") is None
+
+
+def test_live_apis_weather_soil_fx_and_endpoints(client, monkeypatch):
+    import asyncio
+    import live_apis
+
+    class DummyResponse:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class DummyAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, params=None):
+            if "api.open-meteo.com/v1/forecast" in url:
+                return DummyResponse(
+                    200,
+                    {
+                        "current": {
+                            "time": "2026-12-20T12:00",
+                            "temperature_2m": 31.4,
+                            "relative_humidity_2m": 54,
+                            "apparent_temperature": 33.1,
+                            "precipitation": 0.0,
+                            "weather_code": 1,
+                            "wind_speed_10m": 12.2,
+                            "wind_direction_10m": 135,
+                        },
+                        "hourly": {
+                            "time": ["2026-12-20T12:00", "2026-12-20T13:00"],
+                            "temperature_2m": [31.4, 32.0],
+                            "precipitation_probability": [10, 15],
+                            "weather_code": [1, 2],
+                            "soil_temperature_0cm": [29.2, 30.0],
+                            "soil_moisture_0_to_1cm": [0.24, 0.23],
+                            "soil_moisture_3_to_9cm": [0.28, 0.27],
+                            "et0_fao_evapotranspiration": [0.42, 0.45],
+                        },
+                        "daily": {
+                            "time": ["2026-12-20", "2026-12-21"],
+                            "weather_code": [1, 61],
+                            "temperature_2m_max": [33.0, 30.0],
+                            "temperature_2m_min": [21.0, 20.0],
+                            "precipitation_probability_max": [15, 70],
+                            "precipitation_sum": [0.0, 8.4],
+                            "uv_index_max": [7.2, 5.1],
+                            "sunrise": ["2026-12-20T06:30"],
+                            "sunset": ["2026-12-20T17:45"],
+                        },
+                    },
+                )
+            if "power.larc.nasa.gov" in url:
+                return DummyResponse(
+                    200,
+                    {
+                        "properties": {
+                            "parameter": {
+                                "ALLSKY_SFC_SW_DWN": {"20261215": 18.5, "20261216": 19.1},
+                                "T2M": {"20261215": 26.2, "20261216": 26.8},
+                                "RH2M": {"20261215": 60.0, "20261216": 58.0},
+                                "PRECTOTCORR": {"20261215": 1.2, "20261216": 0.4},
+                            }
+                        }
+                    },
+                )
+            if "rest.isric.org" in url:
+                return DummyResponse(
+                    200,
+                    {
+                        "properties": {
+                            "layers": [
+                                {"name": "phh2o", "depths": [{"values": {"mean": 68}}]},
+                                {"name": "nitrogen", "depths": [{"values": {"mean": 190}}]},
+                                {"name": "soc", "depths": [{"values": {"mean": 140}}]},
+                            ]
+                        }
+                    },
+                )
+            if "open.er-api.com" in url:
+                return DummyResponse(
+                    200,
+                    {
+                        "result": "success",
+                        "time_last_update_utc": "Sun, 20 Dec 2026 00:00:01 +0000",
+                        "rates": {"INR": 1.0, "USD": 0.0118, "KES": 1.52, "BRL": 0.068},
+                    },
+                )
+            return DummyResponse(404, {})
+
+    monkeypatch.setattr(live_apis.httpx, "AsyncClient", DummyAsyncClient)
+    prev_flag = os.environ.get("DISABLE_LIVE_APIS")
+    monkeypatch.setenv("DISABLE_LIVE_APIS", "0")
+    live_apis._CACHE.clear()
+    try:
+        wx = asyncio.run(live_apis.fetch_live_weather("Warangal, India"))
+        assert wx is not None
+        assert wx["temp_c"] == 31
+        assert wx["source"] == "Open-Meteo Live"
+        assert wx["soil_moisture_pct"] == 43
+        assert wx["et0_mm"] == 0.9
+
+        nasa = asyncio.run(live_apis.fetch_nasa_agro_summary(17.9689, 79.5941))
+        assert nasa is not None
+        assert nasa["source"] == "NASA POWER Agroclimatology"
+
+        soil_tel = asyncio.run(live_apis.fetch_live_soil_telemetry("Warangal, India"))
+        assert soil_tel is not None
+        assert soil_tel["soilgrids_ph"] == 6.8
+
+        fx = asyncio.run(live_apis.fetch_live_fx_rates())
+        assert fx is not None
+        assert fx["rates"]["USD"] == 0.0118
+
+        headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+
+        w_res = client.get("/api/v1/weather?location=Warangal,%20India", headers=headers)
+        assert w_res.status_code == 200
+        w_data = w_res.json()["weather"]
+        assert w_data["temp_c"] == 31
+        assert w_data["source"] == "Open-Meteo Live"
+        assert w_data["agro"]["source"] == "NASA POWER Agroclimatology"
+
+        s_res = client.get("/api/v1/soil/samples", headers=headers)
+        assert s_res.status_code == 200
+        assert s_res.json()["live_telemetry"]["soilgrids_ph"] == 6.8
+
+        m_res = client.get("/api/v1/markets?country=India&currency=USD", headers=headers)
+        assert m_res.status_code == 200
+        assert m_res.json()["fx_source"] == "ExchangeRate-API Live"
+
+        d_res = client.get("/api/v1/dashboard", headers=headers)
+        assert d_res.status_code == 200
+        assert d_res.json()["weather_banner"]["temp_c"] == 31
+
+        c_res = client.get("/api/v1/crops", headers=headers)
+        assert c_res.status_code == 200
+        assert len(c_res.json()["crops"]) >= 1
+        assert c_res.json()["live_agro"]["weather_source"] == "Open-Meteo Live"
+    finally:
+        live_apis._CACHE.clear()
+        if prev_flag is None:
+            os.environ.pop("DISABLE_LIVE_APIS", None)
+        else:
+            os.environ["DISABLE_LIVE_APIS"] = prev_flag
