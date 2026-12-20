@@ -10,6 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agronomy import analyze_crop_disease, score_soil_sample
 from auth import get_current_user
 from database import BASE_DIR, get_db
+from live_apis import (
+    fetch_agmarknet_prices,
+    fetch_live_fx_rates,
+    fetch_live_soil_telemetry,
+    fetch_live_weather,
+    fetch_nasa_agro_summary,
+)
 from models import DiseaseScan, MarketPrice, PriceAlert, SoilSample, User, WeatherSnapshot
 from schemas import PriceAlertCreate, SoilSampleCreate
 
@@ -120,7 +127,9 @@ async def list_soil_samples(
         .order_by(SoilSample.id.desc())
     )
     samples = res.scalars().all()
-    return {"samples": [serialize_soil(s) for s in samples]}
+    loc = f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}"
+    live_telemetry = await fetch_live_soil_telemetry(loc)
+    return {"samples": [serialize_soil(s) for s in samples], "live_telemetry": live_telemetry}
 
 
 @router.post("/soil/samples", status_code=status.HTTP_201_CREATED)
@@ -209,17 +218,37 @@ async def upload_soil_report(
 
 @router.get("/weather")
 async def get_weather(location: str = "Warangal, India", db: AsyncSession = Depends(get_db)):
+    default_locations = [
+        "Warangal, India",
+        "Karimnagar, India",
+        "Hyderabad, India",
+        "Nalgonda, India",
+        "Nairobi, Kenya",
+        "Sorriso, Brazil",
+        "Ames, United States",
+    ]
     all_res = await db.execute(select(WeatherSnapshot).order_by(WeatherSnapshot.id))
     snapshots = all_res.scalars().all()
+    locations = list(dict.fromkeys([w.location for w in snapshots] + default_locations))
+
+    live_wx = await fetch_live_weather(location)
+    if live_wx:
+        if live_wx["location"] not in locations:
+            locations.insert(0, live_wx["location"])
+        nasa = await fetch_nasa_agro_summary(live_wx["coordinates"]["lat"], live_wx["coordinates"]["lon"])
+        live_wx["agro"] = nasa
+        return {"locations": locations, "weather": live_wx}
+
     selected = next((w for w in snapshots if w.location.lower() == location.lower()), None)
     if not selected and snapshots:
         selected = snapshots[0]
     if not selected:
-        return {"weather": None, "locations": []}
+        return {"weather": None, "locations": locations}
     return {
-        "locations": [w.location for w in snapshots],
+        "locations": locations,
         "weather": {
             "location": selected.location,
+            "source": "Cached Snapshot",
             "date_label": selected.date_label,
             "temp_c": selected.temp_c,
             "feels_like_c": selected.feels_like_c,
@@ -252,37 +281,60 @@ async def get_markets(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    rates = {"INR": (1.0, "₹"), "USD": (0.012, "$"), "KES": (1.55, "KSh"), "BRL": (0.068, "R$")}
-    factor, symbol = rates.get(currency.upper(), (1.0, "₹"))
+    symbols = {"INR": "₹", "USD": "$", "KES": "KSh", "BRL": "R$"}
+    fallback_rates = {"INR": 1.0, "USD": 0.012, "KES": 1.55, "BRL": 0.068}
+    live_fx = await fetch_live_fx_rates()
+    rates = live_fx["rates"] if live_fx else fallback_rates
+    cur_code = currency.upper()
+    factor = rates.get(cur_code, fallback_rates.get(cur_code, 1.0))
+    symbol = symbols.get(cur_code, "₹")
 
+    live_mandi = await fetch_agmarknet_prices()
     res = await db.execute(select(MarketPrice).order_by(MarketPrice.id))
-    prices = res.scalars().all()
+    db_prices = res.scalars().all()
 
     alerts_res = await db.execute(
         select(PriceAlert).where(PriceAlert.user_id == current_user.id).order_by(PriceAlert.id.desc())
     )
     alerts = alerts_res.scalars().all()
 
-    items = []
-    for p in prices:
-        converted = round(p.price_per_quintal * factor, 2 if factor < 1 else 0)
-        price_str = f"{symbol}{converted:,.2f}" if factor < 1 else f"{symbol}{int(converted):,}"
-        items.append({
+    raw_rows = live_mandi if live_mandi else [
+        {
             "id": p.id,
             "crop_name": p.crop_name,
             "market_name": p.market_name,
             "distance_km": p.distance_km,
+            "price_per_quintal": p.price_per_quintal,
+            "change_pct": p.change_pct,
+            "trend_series": p.trend_series or [],
+        }
+        for p in db_prices
+    ]
+
+    items = []
+    for p in raw_rows:
+        converted = round(p["price_per_quintal"] * factor, 2 if factor < 1 else 0)
+        price_str = f"{symbol}{converted:,.2f}" if factor < 1 else f"{symbol}{int(converted):,}"
+        chg = p["change_pct"]
+        items.append({
+            "id": p["id"],
+            "crop_name": p["crop_name"],
+            "market_name": p["market_name"],
+            "distance_km": p["distance_km"],
             "price": converted,
             "price_display": price_str,
-            "change_pct": p.change_pct,
-            "change_display": f"+{p.change_pct:.1f}%" if p.change_pct >= 0 else f"−{abs(p.change_pct):.1f}%",
-            "trend_series": [round(v * factor, 1) for v in (p.trend_series or [])],
+            "change_pct": chg,
+            "change_display": f"+{chg:.1f}%" if chg >= 0 else f"−{abs(chg):.1f}%",
+            "trend_series": [round(v * factor, 1) for v in p["trend_series"]],
         })
 
     return {
         "country": country,
-        "currency": currency.upper(),
+        "currency": cur_code,
         "currency_symbol": symbol,
+        "market_source": "Agmarknet Live (data.gov.in)" if live_mandi else "Regional APMC Feed",
+        "fx_source": live_fx["source"] if live_fx else "Static Reference",
+        "fx_updated_at": live_fx["updated_at"] if live_fx else "",
         "kpis": {
             "market_index": "1,284",
             "index_note": "+2.8% today",

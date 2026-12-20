@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from database import get_db
+from live_apis import fetch_agmarknet_prices, fetch_live_weather, fetch_nasa_agro_summary
 from models import CalendarActivity, Crop, Farm, MarketPrice, User, WeatherSnapshot
 from schemas import CropCreate, CropUpdate, FarmCreate, FarmUpdate
 
@@ -85,12 +86,62 @@ async def get_dashboard(
     healthy_ha = round(sum(c.area_ha for c in healthy_crops), 1) or 22.8
     attention_ha = round(sum(c.area_ha for c in attention_crops), 1) or 4.2
     risk_ha = round(sum(c.area_ha for c in risk_crops), 1) or 1.4
-    avg_health = round(sum(c.health_score for c in crops) / len(crops)) if crops else 92
-    expected_harvest_t = round(sum(c.area_ha * c.expected_yield_t_ha for c in crops), 1) or 86.2
+    base_health = round(sum(c.health_score for c in crops) / len(crops)) if crops else 92
+    base_harvest_t = round(sum(c.area_ha * c.expected_yield_t_ha for c in crops), 1) or 86.2
 
-    return {
-        "greeting_name": current_user.full_name.split()[0],
-        "weather_banner": {
+    loc_query = f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}"
+    live_wx = await fetch_live_weather(loc_query)
+    nasa_agro = None
+    if live_wx:
+        coords = live_wx["coordinates"]
+        nasa_agro = await fetch_nasa_agro_summary(coords["lat"], coords["lon"])
+
+    yield_factor = nasa_agro["yield_factor"] if nasa_agro else 1.0
+    expected_harvest_t = round(base_harvest_t * yield_factor, 1)
+    avg_health = base_health
+    if live_wx and live_wx.get("soil_moisture_pct", 35) < 22:
+        avg_health = max(65, base_health - 3)
+
+    live_mandi = await fetch_agmarknet_prices()
+    market_highlights = (
+        [
+            {
+                "id": m["id"],
+                "crop_name": m["crop_name"],
+                "market_name": m["market_name"],
+                "price_display": f"₹{int(m['price_per_quintal']):,} / q",
+                "change_pct": m["change_pct"],
+            }
+            for m in live_mandi[:3]
+        ]
+        if live_mandi
+        else [
+            {
+                "id": m.id,
+                "crop_name": m.crop_name,
+                "market_name": m.market_name,
+                "price_display": f"{m.currency_symbol}{int(m.price_per_quintal):,} / q",
+                "change_pct": m.change_pct,
+            }
+            for m in markets[:3]
+        ]
+    )
+
+    banner = (
+        {
+            "field": (current_user.district or "NORTH FIELD").upper(),
+            "temp_c": live_wx["temp_c"],
+            "condition": live_wx["condition"],
+            "feels_like_c": live_wx["feels_like_c"],
+            "humidity_pct": live_wx["humidity_pct"],
+            "wind_kmh": live_wx["wind_kmh"],
+            "rain_chance_pct": live_wx["rain_chance_pct"],
+            "advice_title": live_wx["advisory_title"],
+            "advice_window": f"ET0 {live_wx['et0_mm']} mm/day · {live_wx['condition_rating']}",
+            "source": live_wx["source"],
+        }
+        if live_wx
+        else {
             "field": "NORTH FIELD",
             "temp_c": weather.temp_c if weather else 28,
             "condition": weather.condition if weather else "Clear skies",
@@ -100,15 +151,30 @@ async def get_dashboard(
             "rain_chance_pct": weather.rain_chance_pct if weather else 20,
             "advice_title": "Good day for irrigation",
             "advice_window": "Best window: 5:30–7:00 PM",
-        },
+            "source": "Cached Snapshot",
+        }
+    )
+
+    return {
+        "greeting_name": current_user.full_name.split()[0],
+        "weather_banner": banner,
         "kpis": {
             "total_area_ha": total_area,
             "farms_count": len(farms),
             "active_crops_count": len(crops),
             "healthy_crops_count": len(healthy_crops),
             "expected_harvest_t": expected_harvest_t,
-            "harvest_delta": "+12.4% vs. last season",
+            "harvest_delta": (
+                f"{((yield_factor - 1.0) * 100):+.1f}% live agro outlook (NASA POWER)"
+                if nasa_agro
+                else "+12.4% vs. last season"
+            ),
             "crop_health_pct": avg_health,
+            "health_note": (
+                f"Soil moisture {live_wx['soil_moisture_pct']}% · {live_wx['source']}"
+                if live_wx
+                else "Excellent overall"
+            ),
         },
         "health_breakdown": {
             "overall_pct": avg_health,
@@ -116,16 +182,7 @@ async def get_dashboard(
             "attention_ha": attention_ha,
             "risk_ha": risk_ha,
         },
-        "market_highlights": [
-            {
-                "id": m.id,
-                "crop_name": m.crop_name,
-                "market_name": m.market_name,
-                "price_display": f"{m.currency_symbol}{int(m.price_per_quintal):,} / q",
-                "change_pct": m.change_pct,
-            }
-            for m in markets[:3]
-        ],
+        "market_highlights": market_highlights,
         "recent_activities": [
             {
                 "id": a.id,
@@ -136,9 +193,10 @@ async def get_dashboard(
             for a in activities
         ],
         "recommendation": {
-            "title": "Rain expected tomorrow evening",
-            "body": "Consider postponing fertilizer application in North Field until Thursday morning.",
+            "title": live_wx["advisory_title"] if live_wx else "Rain expected tomorrow evening",
+            "body": live_wx["advisory_body"] if live_wx else "Consider postponing fertilizer application in North Field until Thursday morning.",
         },
+        "agro_telemetry": nasa_agro,
     }
 
 
@@ -230,7 +288,30 @@ async def list_crops(
         crops = [c for c in crops if ql in c.name.lower() or ql in c.growth_stage.lower() or ql in c.field_name.lower()]
     if status_filter and status_filter != "All":
         crops = [c for c in crops if c.health_status.lower() == status_filter.lower()]
-    return {"crops": [serialize_crop(c) for c in crops]}
+
+    live_wx = await fetch_live_weather(f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}")
+    nasa = await fetch_nasa_agro_summary(live_wx["coordinates"]["lat"], live_wx["coordinates"]["lon"]) if live_wx else None
+    yield_factor = nasa["yield_factor"] if nasa else 1.0
+
+    enriched = []
+    for c in crops:
+        item = serialize_crop(c)
+        item["adjusted_yield_t_ha"] = round(c.expected_yield_t_ha * yield_factor, 2)
+        if live_wx:
+            item["live_moisture_pct"] = live_wx["soil_moisture_pct"]
+            item["live_et0_mm"] = live_wx["et0_mm"]
+        enriched.append(item)
+
+    return {
+        "crops": enriched,
+        "live_agro": {
+            "weather_source": live_wx["source"] if live_wx else "Cached",
+            "nasa_source": nasa["source"] if nasa else None,
+            "avg_solar_mj_m2": nasa["avg_solar_mj_m2"] if nasa else None,
+            "soil_moisture_pct": live_wx["soil_moisture_pct"] if live_wx else None,
+            "advisory": live_wx["advisory_title"] if live_wx else None,
+        },
+    }
 
 
 @router.post("/crops", status_code=status.HTTP_201_CREATED)
@@ -280,7 +361,21 @@ async def get_crop(
     crop = res.scalar_one_or_none()
     if not crop:
         raise HTTPException(status_code=404, detail="Crop not found")
-    return {"crop": serialize_crop(crop)}
+    data = serialize_crop(crop)
+    live_wx = await fetch_live_weather(f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}")
+    if live_wx:
+        nasa = await fetch_nasa_agro_summary(live_wx["coordinates"]["lat"], live_wx["coordinates"]["lon"])
+        factor = nasa["yield_factor"] if nasa else 1.0
+        data["adjusted_yield_t_ha"] = round(crop.expected_yield_t_ha * factor, 2)
+        data["live_telemetry"] = {
+            "weather_source": live_wx["source"],
+            "temp_c": live_wx["temp_c"],
+            "soil_moisture_pct": live_wx["soil_moisture_pct"],
+            "et0_mm": live_wx["et0_mm"],
+            "advisory": live_wx["advisory_title"],
+            "avg_solar_mj_m2": nasa["avg_solar_mj_m2"] if nasa else None,
+        }
+    return {"crop": data}
 
 
 @router.put("/crops/{crop_id}")
