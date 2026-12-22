@@ -286,6 +286,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  forgotPassword: (email: string, phone = "") =>
+    request<{
+      sent?: boolean;
+      verified?: boolean;
+      mode: string;
+      reset_token?: string;
+      message: string;
+    }>("/api/v1/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email, phone }),
+    }),
+  resetPassword: (reset_token: string, new_password: string) =>
+    request<{ reset: boolean; message: string }>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ reset_token, new_password }),
+    }),
   me: () => request<{ user: UserProfile }>("/api/v1/auth/me"),
   saveOnboarding: (payload: Record<string, unknown>) =>
     request<{ user: UserProfile }>("/api/v1/auth/onboarding", {
@@ -380,6 +396,25 @@ export const api = {
         body: JSON.stringify({ content, language }),
       },
     ),
+  sendChatMediaMessage: (
+    convId: number,
+    content: string,
+    language = "English",
+    image?: File | null,
+  ) => {
+    const fd = new FormData();
+    fd.append("content", content);
+    fd.append("language", language);
+    if (image) fd.append("image", image);
+    return request<{ conversation: ConversationItem; ai_provider?: string }>(
+      `/api/v1/assistant/conversations/${convId}/messages/media`,
+      { method: "POST", body: fd },
+    );
+  },
+  deleteConversation: (convId: number) =>
+    request<{ deleted: boolean }>(`/api/v1/assistant/conversations/${convId}`, {
+      method: "DELETE",
+    }),
   activities: () => request<{ activities: CalendarActivityItem[] }>("/api/v1/calendar/activities"),
   createActivity: (payload: Record<string, unknown>) =>
     request<{ activity: CalendarActivityItem }>("/api/v1/calendar/activities", {
