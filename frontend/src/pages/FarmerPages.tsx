@@ -1031,6 +1031,7 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<DiseaseScanItem | null>(null);
   const [scans, setScans] = useState<DiseaseScanItem[]>([]);
+  const [aiProvider, setAiProvider] = useState<string>("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -1038,7 +1039,10 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
   useEffect(() => {
     api
       .diseaseScans()
-      .then((r) => setScans(r.scans))
+      .then((r) => {
+        setScans(r.scans);
+        if (r.ai_provider) setAiProvider(r.ai_provider);
+      })
       .catch(() => {});
   }, []);
 
@@ -1048,7 +1052,10 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
       const res = await api.analyzeDisease(cropType, pickedFile ?? file);
       setResult(res.scan);
       setScans((prev) => [res.scan, ...prev]);
+      if (res.ai_provider) setAiProvider(res.ai_provider);
       notify(`Scan complete: ${res.scan.disease_name}`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Scan failed");
     } finally {
       setLoading(false);
     }
@@ -1130,7 +1137,10 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
         <section className={`panel result-panel ${result ? "visible" : ""}`}>
           {result ? (
             <>
-              <span className="tag">ANALYSIS COMPLETE · {result.crop_type.toUpperCase()}</span>
+              <span className="tag">
+                ANALYSIS COMPLETE · {result.crop_type.toUpperCase()}
+                {aiProvider ? ` · ${aiProvider.toUpperCase()}` : ""}
+              </span>
               <div className="result-title">
                 <div>
                   <h2>{result.disease_name}</h2>
@@ -1427,6 +1437,7 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
   const [activeId, setActiveId] = useState<number | null>(null);
   const [text, setText] = useState("");
   const [language, setLanguage] = useState("English");
+  const [aiProvider, setAiProvider] = useState("Farm context enabled");
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
@@ -1435,6 +1446,7 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
       .then((r) => {
         setConvs(r.conversations);
         if (r.conversations.length) setActiveId(r.conversations[0].id);
+        if (r.ai_provider) setAiProvider(r.ai_provider);
       })
       .catch(() => {});
   }, []);
@@ -1445,6 +1457,7 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
     const res = await api.createConversation("New farm advisory", language);
     setConvs((prev) => [res.conversation, ...prev]);
     setActiveId(res.conversation.id);
+    if (res.ai_provider) setAiProvider(res.ai_provider);
     notify("Started a new Mitra AI conversation");
   };
 
@@ -1456,6 +1469,9 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
     try {
       const res = await api.sendChatMessage(activeConv.id, msg, language);
       setConvs((prev) => prev.map((c) => (c.id === activeConv.id ? res.conversation : c)));
+      if (res.ai_provider) setAiProvider(res.ai_provider);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not send message");
     } finally {
       setSending(false);
     }
@@ -1519,7 +1535,7 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
             <div>
               <b>Mitra AI</b>
               <span>
-                <i /> Online · Farm context enabled
+                <i /> {sending ? "Thinking..." : `Online · ${aiProvider}`}
               </span>
             </div>
           </div>
