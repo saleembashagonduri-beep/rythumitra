@@ -82,6 +82,21 @@ def test_register_login_and_onboarding(client: TestClient):
     token = reg.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
+    # Newly registered accounts must NOT inherit hardcoded demo/Arjun profile or farm KPI defaults
+    reg_user = reg.json()["user"]
+    assert reg_user["district"] == ""
+    assert reg_user["state"] == ""
+    assert reg_user["primary_farm_name"] == ""
+    assert reg_user["experience_years"] == 0
+    assert reg_user["community_points"] == 0
+    assert reg_user["stats"]["farms_count"] == 0
+
+    fresh_dash = client.get("/api/v1/dashboard", headers=headers)
+    assert fresh_dash.status_code == 200
+    assert fresh_dash.json()["kpis"]["total_area_ha"] == 0.0
+    assert fresh_dash.json()["kpis"]["expected_harvest_t"] == 0.0
+    assert fresh_dash.json()["kpis"]["crop_health_pct"] == 0
+
     onboard = client.put(
         "/api/v1/auth/onboarding",
         headers=headers,
