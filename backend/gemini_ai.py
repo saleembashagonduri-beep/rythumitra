@@ -7,14 +7,16 @@ heuristics whenever `GEMINI_API_KEY` is unset, `DISABLE_LIVE_APIS=1`, or an upst
 
 import base64
 import json
+import logging
 import os
 import re
 from typing import Any, Optional
 
 import httpx
 
-_TIMEOUT = 12.0
-_DEFAULT_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
+logger = logging.getLogger("rythu_mitra.gemini")
+_TIMEOUT = 15.0
+_DEFAULT_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.0-flash")
 
 
 def _live_disabled() -> bool:
@@ -46,12 +48,15 @@ async def _call_gemini(payload: dict[str, Any]) -> Optional[tuple[str, str]]:
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
                 r = await client.post(url, params={"key": key}, json=payload)
-                if r.status_code == 404:
+                if r.status_code in (404, 429, 500, 503):
+                    logger.warning("Gemini model %s returned HTTP %s: %s", model, r.status_code, (getattr(r, "text", "") or "")[:240])
                     continue
                 if r.status_code != 200:
+                    logger.warning("Gemini model %s returned HTTP %s: %s", model, r.status_code, (getattr(r, "text", "") or "")[:240])
                     return None
                 data = r.json()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Gemini request failed for %s: %s", model, exc)
             return None
 
         candidates = data.get("candidates") or []
@@ -149,12 +154,20 @@ async def generate_gemini_chat_reply(
         "Crops:\n" + ("\n".join(crop_lines) if crop_lines else "- No crops logged yet")
     )
 
-    contents: list[dict[str, Any]] = []
+    raw_contents: list[dict[str, Any]] = []
     for msg in (history or [])[-8:]:
         role = "model" if getattr(msg, "role", "user") == "assistant" else "user"
         text = (getattr(msg, "content", "") or "").strip()
-        if text:
-            contents.append({"role": role, "parts": [{"text": text}]})
+        if not text:
+            continue
+        if raw_contents and raw_contents[-1]["role"] == role:
+            raw_contents[-1]["parts"][0]["text"] += f"\n{text}"
+        else:
+            raw_contents.append({"role": role, "parts": [{"text": text}]})
+
+    # Gemini REST API requires multiturn conversations to start with a "user" turn.
+    while raw_contents and raw_contents[0]["role"] == "model":
+        raw_contents.pop(0)
 
     user_parts: list[dict[str, Any]] = []
     if image_bytes and len(image_bytes) <= 6 * 1024 * 1024:
@@ -167,15 +180,19 @@ async def generate_gemini_chat_reply(
         })
     user_parts.append({"text": (prompt or "Please examine this photo and advise me.").strip()})
 
-    if contents and not image_bytes and contents[-1]["role"] == "user" and contents[-1]["parts"][0].get("text") == prompt.strip():
-        contents[-1] = {"role": "user", "parts": user_parts}
+    contents = raw_contents
+    if contents and contents[-1]["role"] == "user":
+        if not image_bytes and contents[-1]["parts"][0].get("text") == prompt.strip():
+            contents[-1] = {"role": "user", "parts": user_parts}
+        else:
+            contents[-1]["parts"].extend(user_parts)
     else:
         contents.append({"role": "user", "parts": user_parts})
 
     payload = {
         "system_instruction": {"parts": [{"text": system_text}]},
         "contents": contents,
-        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 600},
+        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 1200},
     }
     return await _call_gemini(payload)
 
