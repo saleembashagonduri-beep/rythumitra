@@ -4167,3 +4167,127 @@ footer small {
 .language {
   line-height: 36px;
 }
+
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-input-wrap input {
+  width: 100%;
+  padding-right: 42px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--muted, #5d6f63);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 6px;
+}
+
+.password-toggle-btn:hover {
+  background: rgba(22, 163, 74, 0.08);
+  color: var(--text, #14221a);
+}
+
+.forgot-link-btn {
+  border: 0;
+  background: transparent;
+  color: #16a34a;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.forgot-link-btn:hover {
+  text-decoration: underline;
+}
+
+.chat-hist-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.chat-hist-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.chat-del-btn {
+  opacity: 0.45;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.chat-hist-item:hover .chat-del-btn {
+  opacity: 1;
+  color: #dc2626;
+}
+
+.msg-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.msg-actions button {
+  border: 1px solid var(--line, #dce4df);
+  background: #fff;
+  color: var(--muted, #5d6f63);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.msg-actions button:hover {
+  border-color: #16a34a;
+  color: #16a34a;
+}
+
+.chat-attachment-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(22, 163, 74, 0.08);
+  font-size: 12px;
+  font-weight: 600;
+  color: #166534;
+}
+
+.chat-attachment-chip button {
+  border: 0;
+  background: transparent;
+  color: #dc2626;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.chat-input .mic-active {
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+}
