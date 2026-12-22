@@ -6,6 +6,8 @@ from sqlalchemy.orm import selectinload
 from agronomy import generate_mitra_reply
 from auth import get_current_user
 from database import get_db
+from gemini_ai import gemini_configured, generate_gemini_chat_reply
+from live_apis import fetch_live_weather
 from models import (
     AiConversation,
     AiMessage,
@@ -63,7 +65,10 @@ async def list_conversations(
         .where(AiConversation.user_id == current_user.id)
         .order_by(AiConversation.id)
     )
-    return {"conversations": [serialize_conv(c) for c in res.scalars().all()]}
+    return {
+        "conversations": [serialize_conv(c) for c in res.scalars().all()],
+        "ai_provider": "Gemini AI" if gemini_configured() else "Agronomy Fallback",
+    }
 
 
 @router.post("/assistant/conversations", status_code=status.HTTP_201_CREATED)
@@ -94,7 +99,10 @@ async def create_conversation(
         .options(selectinload(AiConversation.messages))
         .where(AiConversation.id == conv.id)
     )
-    return {"conversation": serialize_conv(res.scalar_one())}
+    return {
+        "conversation": serialize_conv(res.scalar_one()),
+        "ai_provider": "Gemini AI" if gemini_configured() else "Agronomy Fallback",
+    }
 
 
 @router.post("/assistant/conversations/{conv_id}/messages")
@@ -113,6 +121,7 @@ async def send_chat_message(
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
+    prior_messages = list(conv.messages or [])
     user_msg = AiMessage(conversation_id=conv.id, role="user", content=payload.content.strip())
     db.add(user_msg)
 
@@ -126,17 +135,41 @@ async def send_chat_message(
     ).scalar_one_or_none()
     markets = (await db.execute(select(MarketPrice))).scalars().all()
 
-    reply_text = generate_mitra_reply(
-        payload.content,
-        current_user.full_name,
-        crops,
-        weather,
-        soil,
-        markets,
+    loc = f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}"
+    live_wx = await fetch_live_weather(loc)
+    reply_lang = payload.language or conv.language or current_user.preferred_language or "English"
+    gem = await generate_gemini_chat_reply(
+        prompt=payload.content,
+        user_name=current_user.full_name,
+        district=current_user.district or "Warangal",
+        country=current_user.country or "India",
+        language=reply_lang,
+        crops=crops,
+        live_weather=live_wx,
+        fallback_weather=weather,
+        soil=soil,
+        markets=markets,
+        history=prior_messages,
     )
+    if gem:
+        reply_text, model_name = gem
+        ai_provider = f"Gemini ({model_name})"
+    else:
+        reply_text = generate_mitra_reply(
+            payload.content,
+            current_user.full_name,
+            crops,
+            weather,
+            soil,
+            markets,
+        )
+        ai_provider = "Agronomy Fallback"
+
     ai_msg = AiMessage(conversation_id=conv.id, role="assistant", content=reply_text)
     db.add(ai_msg)
 
+    if payload.language:
+        conv.language = payload.language
     if conv.title == "New farm advisory":
         conv.title = payload.content.strip()[:42]
 
@@ -148,7 +181,7 @@ async def send_chat_message(
         .where(AiConversation.id == conv.id)
         .execution_options(populate_existing=True)
     )
-    return {"conversation": serialize_conv(updated.scalar_one())}
+    return {"conversation": serialize_conv(updated.scalar_one()), "ai_provider": ai_provider}
 
 
 # --- FARMING CALENDAR ---

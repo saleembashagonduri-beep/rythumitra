@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agronomy import analyze_crop_disease, score_soil_sample
 from auth import get_current_user
 from database import BASE_DIR, get_db
+from gemini_ai import analyze_crop_disease_gemini, gemini_configured, generate_gemini_soil_insight
 from live_apis import (
     fetch_agmarknet_prices,
     fetch_live_fx_rates,
@@ -75,7 +76,10 @@ async def list_disease_scans(
         .where(DiseaseScan.user_id == current_user.id)
         .order_by(DiseaseScan.id.desc())
     )
-    return {"scans": [serialize_scan(s) for s in res.scalars().all()]}
+    return {
+        "scans": [serialize_scan(s) for s in res.scalars().all()],
+        "ai_provider": "Gemini Vision" if gemini_configured() else "Agronomy Profile",
+    }
 
 
 @router.post("/disease/analyze", status_code=status.HTTP_201_CREATED)
@@ -89,9 +93,12 @@ async def analyze_disease(
     filename = f"{crop_type.lower()}-leaf-scan.jpg"
     file_url = ""
     size_label = "2.4 MB"
+    raw: Optional[bytes] = None
+    mime_type = "image/jpeg"
 
     if image and image.filename:
         raw = await image.read()
+        mime_type = image.content_type or "image/jpeg"
         ext = Path(image.filename).suffix or ".jpg"
         saved_name = f"scan_{uuid.uuid4().hex[:10]}{ext}"
         (UPLOAD_DIR / saved_name).write_bytes(raw)
@@ -100,7 +107,14 @@ async def analyze_disease(
         kb = max(1, round(len(raw) / 1024))
         size_label = f"{kb / 1024:.1f} MB" if kb >= 1024 else f"{kb} KB"
 
-    diagnosis = analyze_crop_disease(crop_type, filename)
+    gem = await analyze_crop_disease_gemini(crop_type, raw, mime_type, filename)
+    if gem:
+        diagnosis, model_name = gem
+        ai_provider = f"Gemini Vision ({model_name})"
+    else:
+        diagnosis = analyze_crop_disease(crop_type, filename)
+        ai_provider = "Agronomy Profile"
+
     scan = DiseaseScan(
         user_id=current_user.id,
         crop_id=crop_id,
@@ -113,7 +127,7 @@ async def analyze_disease(
     db.add(scan)
     await db.commit()
     await db.refresh(scan)
-    return {"scan": serialize_scan(scan)}
+    return {"scan": serialize_scan(scan), "ai_provider": ai_provider}
 
 
 @router.get("/soil/samples")
@@ -145,6 +159,17 @@ async def create_soil_sample(
         payload.potassium_mg_kg,
         payload.moisture_pct,
     )
+    gem_insight = await generate_gemini_soil_insight(
+        payload.field_name,
+        payload.soil_type,
+        payload.ph_level,
+        payload.nitrogen_mg_kg,
+        payload.phosphorus_mg_kg,
+        payload.potassium_mg_kg,
+        payload.moisture_pct,
+    )
+    if gem_insight:
+        insight = gem_insight
     sample = SoilSample(
         user_id=current_user.id,
         farm_id=payload.farm_id,
