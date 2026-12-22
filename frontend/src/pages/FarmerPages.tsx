@@ -35,8 +35,8 @@ export function DashboardHome({
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("irrigate");
-  const [fieldName, setFieldName] = useState("North Field");
-  const [date, setDate] = useState("2026-06-18");
+  const [fieldName, setFieldName] = useState("");
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [time, setTime] = useState("5:30 PM");
 
   const load = () =>
@@ -54,7 +54,7 @@ export function DashboardHome({
     await api.createActivity({
       title,
       category,
-      field_name: fieldName,
+      field_name: fieldName || data?.weather_banner?.field || "Main Field",
       activity_date: date,
       activity_time: time,
     });
@@ -64,71 +64,28 @@ export function DashboardHome({
     load();
   };
 
-  const wb = data?.weather_banner || {
-    field: "NORTH FIELD",
-    temp_c: 28,
-    condition: "Clear skies",
-    feels_like_c: 30,
-    humidity_pct: 64,
-    wind_kmh: 12,
-    rain_chance_pct: 20,
-    advice_title: "Good day for irrigation",
-    advice_window: "Best window: 5:30–7:00 PM",
-  };
-  const kpis = data?.kpis || {
-    total_area_ha: 28.4,
-    farms_count: 3,
-    active_crops_count: 3,
-    healthy_crops_count: 2,
-    expected_harvest_t: 86.2,
-    harvest_delta: "+12.4% vs. last season",
-    crop_health_pct: 92,
-  };
-  const hb = data?.health_breakdown || {
-    overall_pct: 92,
-    healthy_ha: 22.8,
-    attention_ha: 4.2,
-    risk_ha: 1.4,
-  };
-  const markets = data?.market_highlights || [
-    {
-      crop_name: "Basmati Rice",
-      market_name: "Warangal APMC",
-      price_display: "₹3,240 / q",
-      change_pct: 4.2,
-    },
-    {
-      crop_name: "Cotton",
-      market_name: "Karimnagar Market",
-      price_display: "₹7,180 / q",
-      change_pct: 1.8,
-    },
-    {
-      crop_name: "Maize",
-      market_name: "Jangaon APMC",
-      price_display: "₹2,120 / q",
-      change_pct: -0.6,
-    },
-  ];
-  const activities = data?.recent_activities || [
-    {
-      category: "droplet",
-      title: "Irrigation completed",
-      subtitle: "North Field · Today, 6:30 AM",
-    },
-    {
-      category: "scan-event",
-      title: "AI scan completed",
-      subtitle: "Cotton · Healthy · Yesterday",
-    },
-    { category: "fertilize", title: "Fertilizer applied", subtitle: "East Field · 2 days ago" },
-  ];
+  if (!data) {
+    return (
+      <>
+        <PageHeader page="dashboard" titleOverride="Loading your farm..." />
+        <section className="panel" style={{ padding: 24 }}>
+          <p>Loading your live farm dashboard...</p>
+        </section>
+      </>
+    );
+  }
+
+  const wb = data.weather_banner;
+  const kpis = data.kpis;
+  const hb = data.health_breakdown;
+  const markets = data.market_highlights || [];
+  const activities = data.recent_activities || [];
 
   return (
     <>
       <PageHeader
         page="dashboard"
-        titleOverride={`Good morning, ${data?.greeting_name || "Arjun"}`}
+        titleOverride={`Good day, ${data.greeting_name || "Farmer"}`}
         action={
           <Button icon="plus" onClick={() => setModalOpen(true)}>
             Add activity
@@ -260,25 +217,31 @@ export function DashboardHome({
 
         <section className="panel activity-panel">
           <PanelTitle title="Recent activity" link="View calendar" onClick={() => go("calendar")} />
-          {activities.map((a: any, idx: number) => (
-            <div className="activity" key={a.id || idx}>
-              <span>
-                <Icon
-                  name={
-                    a.category === "scan-event"
-                      ? "scan"
-                      : a.category === "fertilize"
-                        ? "sprout"
-                        : "droplet"
-                  }
-                />
-              </span>
-              <p>
-                <b>{a.title}</b>
-                <small>{a.subtitle}</small>
-              </p>
-            </div>
-          ))}
+          {activities.length ? (
+            activities.map((a: any, idx: number) => (
+              <div className="activity" key={a.id || idx}>
+                <span>
+                  <Icon
+                    name={
+                      a.category === "scan-event"
+                        ? "scan"
+                        : a.category === "fertilize"
+                          ? "sprout"
+                          : "droplet"
+                    }
+                  />
+                </span>
+                <p>
+                  <b>{a.title}</b>
+                  <small>{a.subtitle}</small>
+                </p>
+              </div>
+            ))
+          ) : (
+            <p style={{ color: "var(--muted)", marginTop: 12 }}>
+              No activities logged yet. Add a field activity to track tasks here.
+            </p>
+          )}
         </section>
 
         <section className="panel ai-recommend">
@@ -286,10 +249,10 @@ export function DashboardHome({
             <Icon name="spark" />
           </div>
           <span className="tag">MITRA RECOMMENDS</span>
-          <h3>{data?.recommendation?.title || "Rain expected tomorrow evening"}</h3>
+          <h3>{data.recommendation?.title || "Monitor your fields"}</h3>
           <p>
-            {data?.recommendation?.body ||
-              "Consider postponing fertilizer application in North Field until Thursday morning."}
+            {data.recommendation?.body ||
+              "Keep your farm and crop records updated to receive tailored recommendations."}
           </p>
           <button onClick={() => go("assistant")}>
             Ask Mitra for details <Icon name="arrow" size={15} />
@@ -348,12 +311,14 @@ export function DashboardHome({
 export function GenericModule({
   page,
   go,
+  user,
   onSelectCrop,
   notify,
   onNotificationsChanged,
 }: {
   page: PageId;
   go: (p: PageId) => void;
+  user?: UserProfile | null;
   onSelectCrop: (id: number) => void;
   notify: (msg: string) => void;
   onNotificationsChanged: () => void;
@@ -361,10 +326,11 @@ export function GenericModule({
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [farms, setFarms] = useState<FarmItem[]>([]);
+  const [totalHarvestT, setTotalHarvestT] = useState(0);
   const [crops, setCrops] = useState<CropItem[]>([]);
   const [liveAgro, setLiveAgro] = useState<any>(null);
   const [schemes, setSchemes] = useState<any[]>([]);
-  const [schemeStats, setSchemeStats] = useState({ apps: 3, approved: 2 });
+  const [schemeStats, setSchemeStats] = useState({ apps: 0, approved: 0 });
   const [articles, setArticles] = useState<any[]>([]);
   const [notifs, setNotifs] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -373,18 +339,19 @@ export function GenericModule({
   const [readArticle, setReadArticle] = useState<any | null>(null);
   const [formState, setFormState] = useState<any>({
     name: "",
-    location: "Warangal",
+    location: user?.district || "",
     area_ha: "5.0",
-    farming_type: "Mixed farming",
-    field_name: "North Field",
+    farming_type: user?.farming_type || "Mixed farming",
+    field_name: "",
     growth_stage: "Vegetative",
-    expected_harvest_date: "26 Aug 2026",
+    expected_harvest_date: "",
   });
 
   const load = async () => {
     if (page === "farms") {
       const r = await api.farms(q, statusFilter);
       setFarms(r.farms);
+      setTotalHarvestT(r.total_harvest_t ?? 0);
     } else if (page === "crops") {
       const r = await api.crops(q, statusFilter);
       setCrops(r.crops);
@@ -417,7 +384,8 @@ export function GenericModule({
     if (page === "farms") {
       await api.createFarm({
         name: formState.name,
-        location: formState.location,
+        location: formState.location || user?.district || user?.country || "Home Location",
+        state: user?.state || "",
         area_ha: parseFloat(formState.area_ha) || 5.0,
         farming_type: formState.farming_type,
       });
@@ -425,10 +393,10 @@ export function GenericModule({
     } else if (page === "crops") {
       await api.createCrop({
         name: formState.name,
-        field_name: formState.field_name,
+        field_name: formState.field_name || farms[0]?.name || "Main Field",
         area_ha: parseFloat(formState.area_ha) || 4.0,
         growth_stage: formState.growth_stage,
-        expected_harvest_date: formState.expected_harvest_date,
+        expected_harvest_date: formState.expected_harvest_date || "Upcoming harvest",
       });
       notify(`Crop "${formState.name}" added`);
     }
@@ -440,6 +408,7 @@ export function GenericModule({
   const totalFarmArea = farms.reduce((s, f) => s + f.area_ha, 0).toFixed(1);
   const healthyCrops = crops.filter((c) => c.health_status === "Healthy");
   const attnCrops = crops.filter((c) => c.health_status !== "Healthy");
+  const locationCount = new Set(farms.map((f) => f.location).filter(Boolean)).size;
 
   const metrics: [IconName, string, string, string][] =
     page === "farms"
@@ -448,8 +417,8 @@ export function GenericModule({
           [
             "pin",
             "Locations",
-            String(new Set(farms.map((f) => f.location)).size || 1),
-            "Across Telangana",
+            String(locationCount),
+            user?.state || user?.country || "Your locations",
           ],
           [
             "sprout",
@@ -457,7 +426,7 @@ export function GenericModule({
             String(farms.reduce((s, f) => s + f.active_fields, 0)),
             "Tracked operations",
           ],
-          ["chart", "Season yield", "86.2 t", "12% above target"],
+          ["chart", "Season yield", `${totalHarvestT} t`, "Projected from active crops"],
         ]
       : page === "crops"
         ? [
@@ -477,28 +446,48 @@ export function GenericModule({
             [
               "calendar",
               "Next harvest",
-              `${crops[0]?.days_to_harvest || 18} days`,
-              crops[0]?.name || "Basmati Rice",
+              crops.length ? `${crops[0].days_to_harvest} days` : "—",
+              crops[0]?.name || "No crops added yet",
             ],
           ]
         : page === "schemes"
           ? [
-              ["shield", "Eligible schemes", String(schemes.length || 3), "Based on your profile"],
-              ["chart", "Potential benefit", "₹1.8L", "Annual combined"],
+              [
+                "shield",
+                "Eligible schemes",
+                String(schemes.length),
+                user?.country || "All regions",
+              ],
+              [
+                "chart",
+                "Categories",
+                String(new Set(schemes.map((s) => s.category)).size),
+                "Active programs",
+              ],
               [
                 "book",
                 "Applications",
                 String(schemeStats.apps),
                 `${schemeStats.approved} approved`,
               ],
-              ["bell", "Closing soon", "1", "Apply within 7 days"],
+              [
+                "bell",
+                "Pending review",
+                String(Math.max(0, schemeStats.apps - schemeStats.approved)),
+                "Submitted",
+              ],
             ]
           : page === "knowledge"
             ? [
-                ["book", "Expert articles", String(articles.length || 3), "Verified resources"],
-                ["people", "Crop guides", "320", "Across 48 crops"],
-                ["spark", "Video tutorials", "680", "18 languages"],
-                ["bell", "News updates", "Daily", "Localized for you"],
+                ["book", "Expert articles", String(articles.length), "Verified resources"],
+                [
+                  "people",
+                  "Categories",
+                  String(new Set(articles.map((a) => a.category)).size),
+                  "Topics covered",
+                ],
+                ["spark", "Languages", "4", user?.preferred_language || "English"],
+                ["bell", "News updates", "Live", "Updated continuously"],
               ]
             : [
                 [
@@ -511,20 +500,15 @@ export function GenericModule({
                   "cloud",
                   "Weather alerts",
                   String(notifs.filter((n) => n.category.includes("Weather")).length),
-                  "Rain expected",
+                  "Weather advisories",
                 ],
                 [
                   "scan",
                   "Crop alerts",
                   String(notifs.filter((n) => n.category.includes("Crop")).length),
-                  "Cotton field",
+                  "Field notifications",
                 ],
-                [
-                  "chart",
-                  "Market updates",
-                  String(notifs.filter((n) => n.category.includes("Market")).length),
-                  "Rice trending up",
-                ],
+                ["chart", "Total alerts", String(notifs.length), "All notifications"],
               ];
 
   const headerAction =
@@ -825,12 +809,25 @@ export function GenericModule({
   );
 }
 
-export function WeatherPage({ notify }: { notify: (msg: string) => void }) {
-  const [locations, setLocations] = useState<string[]>(["Warangal, India", "Karimnagar, India"]);
-  const [selectedLoc, setSelectedLoc] = useState("Warangal, India");
+export function WeatherPage({
+  user,
+  notify,
+}: {
+  user?: UserProfile | null;
+  notify: (msg: string) => void;
+}) {
+  const defaultLoc =
+    [user?.district, user?.country].filter(Boolean).join(", ") || "Warangal, India";
+  const [locations, setLocations] = useState<string[]>([]);
+  const [selectedLoc, setSelectedLoc] = useState(defaultLoc);
   const [customCity, setCustomCity] = useState("");
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [show7Day, setShow7Day] = useState(false);
+
+  useEffect(() => {
+    const userCity = [user?.district, user?.country].filter(Boolean).join(", ");
+    if (userCity && !selectedLoc) setSelectedLoc(userCity);
+  }, [user]);
 
   useEffect(() => {
     api
@@ -849,51 +846,29 @@ export function WeatherPage({ notify }: { notify: (msg: string) => void }) {
     setCustomCity("");
   };
 
-  const w = weather || {
-    location: "Warangal, India",
-    date_label: "Tuesday, 18 June",
-    temp_c: 28,
-    feels_like_c: 30,
-    high_c: 32,
-    low_c: 24,
-    condition: "Clear skies",
-    humidity_pct: 64,
-    wind_kmh: 12,
-    wind_dir: "From southeast",
-    rain_chance_pct: 20,
-    rain_mm: "0.4 mm expected",
-    uv_index: "7 High",
-    uv_note: "Protection advised",
-    sunrise: "5:38 AM",
-    sunset: "6:48 PM",
-    farming_score: 86,
-    condition_rating: "Excellent conditions",
-    advisory_title: "Plan irrigation for early evening",
-    advisory_body:
-      "Low wind and moderate temperatures between 5:30–7:00 PM will reduce water loss by approximately 18%.",
-    hourly: [
-      { time: "Now", temp: "28°", rain: "5%", icon: "spark" },
-      { time: "11 AM", temp: "29°", rain: "5%", icon: "spark" },
-      { time: "12 PM", temp: "30°", rain: "5%", icon: "spark" },
-      { time: "1 PM", temp: "31°", rain: "5%", icon: "spark" },
-      { time: "2 PM", temp: "32°", rain: "5%", icon: "spark" },
-      { time: "3 PM", temp: "31°", rain: "5%", icon: "spark" },
-      { time: "4 PM", temp: "30°", rain: "30%", icon: "cloud" },
-      { time: "5 PM", temp: "29°", rain: "30%", icon: "cloud" },
-    ],
-    forecast_7d: [],
-  };
+  if (!weather) {
+    return (
+      <>
+        <PageHeader page="weather" />
+        <section className="panel" style={{ padding: 24 }}>
+          <p>Loading live weather forecast for {selectedLoc}...</p>
+        </section>
+      </>
+    );
+  }
+
+  const w = weather;
 
   const addAdvisoryToCalendar = async () => {
     await api.createActivity({
-      title: "Early evening irrigation",
+      title: w.advisory_title || "Irrigation schedule",
       category: "irrigate",
-      field_name: "North Field",
-      activity_date: "2026-06-18",
+      field_name: user?.primary_farm_name || user?.district || "Primary Field",
+      activity_date: new Date().toISOString().slice(0, 10),
       activity_time: "5:30 PM",
       notes: w.advisory_body,
     });
-    notify("Added early evening irrigation to your calendar");
+    notify("Added weather advisory to your calendar");
   };
 
   return (
@@ -1215,18 +1190,34 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
   );
 }
 
-export function MarketsPage({ notify }: { notify: (msg: string) => void }) {
-  const [country, setCountry] = useState("India");
-  const [currency, setCurrency] = useState("INR");
+export function MarketsPage({
+  user,
+  notify,
+}: {
+  user?: UserProfile | null;
+  notify: (msg: string) => void;
+}) {
+  const countryToCurrency: Record<string, string> = {
+    India: "INR",
+    Kenya: "KES",
+    Brazil: "BRL",
+    "United States": "USD",
+  };
+  const initialCountry = user?.country && countryToCurrency[user.country] ? user.country : "India";
+  const [country, setCountry] = useState(initialCountry);
+  const [currency, setCurrency] = useState(countryToCurrency[initialCountry] || "INR");
   const [data, setData] = useState<any>(null);
   const [alertOpen, setAlertOpen] = useState(false);
-  const [alertCrop, setAlertCrop] = useState("Basmati Rice");
+  const [alertCrop, setAlertCrop] = useState(user?.main_crops?.[0] || "");
   const [targetPrice, setTargetPrice] = useState("3400");
 
   const load = () =>
     api
       .markets(country, currency)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        if (!alertCrop && res?.prices?.length) setAlertCrop(res.prices[0].crop_name);
+      })
       .catch(() => {});
   useEffect(() => {
     load();
@@ -1234,12 +1225,12 @@ export function MarketsPage({ notify }: { notify: (msg: string) => void }) {
 
   const prices = data?.prices || [];
   const kpis = data?.kpis || {
-    market_index: "1,284",
-    index_note: "+2.8% today",
-    crops_tracked: 48,
-    nearby_markets: 12,
-    alerts_count: 6,
-    triggered_count: 2,
+    market_index: "—",
+    index_note: "Loading...",
+    crops_tracked: 0,
+    nearby_markets: 0,
+    alerts_count: 0,
+    triggered_count: 0,
   };
   const sym = data?.currency_symbol || "₹";
 
@@ -1299,13 +1290,13 @@ export function MarketsPage({ notify }: { notify: (msg: string) => void }) {
           icon="sprout"
           label="Crops tracked"
           value={String(kpis.crops_tracked)}
-          note="Across 126 markets"
+          note={`Across ${kpis.nearby_markets} markets`}
         />
         <MetricCard
           icon="pin"
-          label="Nearby markets"
+          label="Markets"
           value={String(kpis.nearby_markets)}
-          note="Within 100 km"
+          note={data?.market_source || "Regional feed"}
         />
         <MetricCard
           icon="bell"
@@ -1405,10 +1396,14 @@ export function MarketsPage({ notify }: { notify: (msg: string) => void }) {
           <label className="field">
             <span>Crop</span>
             <select value={alertCrop} onChange={(e) => setAlertCrop(e.target.value)}>
-              <option value="Basmati Rice">Basmati Rice</option>
-              <option value="Cotton">Cotton</option>
-              <option value="Soybean">Soybean</option>
-              <option value="Maize">Maize</option>
+              {(prices.length
+                ? prices.map((p: any) => p.crop_name)
+                : ["Basmati Rice", "Cotton", "Soybean", "Maize"]
+              ).map((name: string) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
             </select>
           </label>
           <label className="field">
@@ -1594,10 +1589,11 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
 
 export function SoilPage({ notify }: { notify: (msg: string) => void }) {
   const [samples, setSamples] = useState<SoilSampleItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [liveTelemetry, setLiveTelemetry] = useState<LiveSoilTelemetry | null>(null);
   const [sampleModal, setSampleModal] = useState(false);
   const [form, setForm] = useState({
-    field_name: "North Field",
+    field_name: "",
     soil_type: "Loamy soil",
     ph_level: "6.8",
     nitrogen_mg_kg: "64",
@@ -1613,39 +1609,19 @@ export function SoilPage({ notify }: { notify: (msg: string) => void }) {
       .then((r) => {
         setSamples(r.samples);
         setLiveTelemetry(r.live_telemetry || null);
+        setLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => setLoaded(true));
   useEffect(() => {
     load();
   }, []);
 
-  const latest = samples[0] || {
-    field_name: "North Field",
-    soil_type: "Loamy soil",
-    tested_date: "12 Jun 2026",
-    overall_score: 82,
-    condition_label: "Good condition",
-    ph_level: 6.8,
-    nitrogen_mg_kg: 62,
-    phosphorus_mg_kg: 48,
-    potassium_mg_kg: 31,
-    moisture_pct: 38,
-    insight:
-      "Potassium is slightly below the ideal range. Add 18–22 kg/ha before the next irrigation.",
-    history_scores: [
-      { month: "Jan", score: 45 },
-      { month: "Feb", score: 58 },
-      { month: "Mar", score: 52 },
-      { month: "Apr", score: 67 },
-      { month: "May", score: 74 },
-      { month: "Jun", score: 82 },
-    ],
-  };
+  const latest = samples[0] || null;
 
   const submitSample = async (e: React.FormEvent) => {
     e.preventDefault();
     await api.createSoilSample({
-      field_name: form.field_name,
+      field_name: form.field_name.trim() || "Main Field",
       soil_type: form.soil_type,
       ph_level: parseFloat(form.ph_level),
       nitrogen_mg_kg: parseFloat(form.nitrogen_mg_kg),
@@ -1661,7 +1637,7 @@ export function SoilPage({ notify }: { notify: (msg: string) => void }) {
   const handleReportUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    await api.uploadSoilReport(latest.field_name, f);
+    await api.uploadSoilReport(latest?.field_name || "Main Field", f);
     notify(`Soil lab report "${f.name}" imported`);
     load();
   };
@@ -1690,88 +1666,106 @@ export function SoilPage({ notify }: { notify: (msg: string) => void }) {
           </>
         }
       />
-      <section className="soil-score panel">
-        <div className="score-ring soil-ring">
-          {latest.overall_score}
-          <small>/100</small>
-        </div>
-        <div>
-          <span className="eyebrow">OVERALL SOIL HEALTH</span>
-          <h2>{latest.condition_label}</h2>
-          <p>
-            {latest.field_name} · {latest.soil_type} · Last tested {latest.tested_date}
+      {!loaded ? (
+        <section className="panel" style={{ padding: 24 }}>
+          <p>Loading soil records and satellite telemetry...</p>
+        </section>
+      ) : !latest ? (
+        <section className="panel" style={{ padding: 24 }}>
+          <h3>No soil samples recorded yet</h3>
+          <p style={{ marginTop: 8 }}>
+            Add a manual soil test sample or upload a lab report to score pH, N, P, K, and moisture.
             {liveTelemetry
-              ? ` · Live satellite moisture: ${liveTelemetry.soil_moisture_pct}% · Soil temp: ${liveTelemetry.soil_temp_c}°C (${liveTelemetry.source})`
+              ? ` Live satellite telemetry: moisture ${liveTelemetry.soil_moisture_pct}%, soil temp ${liveTelemetry.soil_temp_c}°C (${liveTelemetry.source}).`
               : ""}
           </p>
-        </div>
-        <div className="soil-note">
-          <Icon name="spark" />
-          <p>
-            <b>Mitra insight</b>
-            <span>{latest.insight}</span>
-          </p>
-        </div>
-      </section>
-
-      <div className="nutrient-grid">
-        {[
-          [
-            "pH Level",
-            `${latest.ph_level}`,
-            latest.ph_level >= 6 && latest.ph_level <= 7.5 ? "Optimal" : "Low",
-            "70%",
-          ],
-          [
-            "Nitrogen",
-            `${Math.round(latest.nitrogen_mg_kg)} mg/kg`,
-            statusTag(latest.nitrogen_mg_kg, 45, 65),
-            `${Math.min(100, latest.nitrogen_mg_kg)}%`,
-          ],
-          [
-            "Phosphorus",
-            `${Math.round(latest.phosphorus_mg_kg)} mg/kg`,
-            statusTag(latest.phosphorus_mg_kg, 35, 45),
-            `${Math.min(100, latest.phosphorus_mg_kg + 25)}%`,
-          ],
-          [
-            "Potassium",
-            `${Math.round(latest.potassium_mg_kg)} mg/kg`,
-            statusTag(latest.potassium_mg_kg, 45, 60),
-            `${Math.min(100, latest.potassium_mg_kg + 10)}%`,
-          ],
-          [
-            "Soil Moisture",
-            `${Math.round(latest.moisture_pct)}%`,
-            statusTag(latest.moisture_pct, 30, 45),
-            `${Math.min(100, latest.moisture_pct + 25)}%`,
-          ],
-        ].map(([a, b, c, w]) => (
-          <article className="panel nutrient" key={a}>
-            <span>
-              {a}
-              <i className={c === "Low" ? "low" : ""}>{c}</i>
-            </span>
-            <strong>{b}</strong>
+        </section>
+      ) : (
+        <>
+          <section className="soil-score panel">
+            <div className="score-ring soil-ring">
+              {latest.overall_score}
+              <small>/100</small>
+            </div>
             <div>
-              <span style={{ width: w }} />
+              <span className="eyebrow">OVERALL SOIL HEALTH</span>
+              <h2>{latest.condition_label}</h2>
+              <p>
+                {latest.field_name} · {latest.soil_type} · Last tested {latest.tested_date}
+                {liveTelemetry
+                  ? ` · Live satellite moisture: ${liveTelemetry.soil_moisture_pct}% · Soil temp: ${liveTelemetry.soil_temp_c}°C (${liveTelemetry.source})`
+                  : ""}
+              </p>
             </div>
-            <small>Ideal range: {a === "pH Level" ? "6.0–7.5" : "45–80"}</small>
-          </article>
-        ))}
-      </div>
+            <div className="soil-note">
+              <Icon name="spark" />
+              <p>
+                <b>Mitra insight</b>
+                <span>{latest.insight}</span>
+              </p>
+            </div>
+          </section>
 
-      <section className="panel">
-        <PanelTitle title="Nutrient history" link="Last 6 months ⌄" />
-        <div className="soil-bars">
-          {latest.history_scores.map((h) => (
-            <div key={h.month}>
-              <span style={{ height: `${h.score}%` }} />
-              <small>{h.month}</small>
+          <div className="nutrient-grid">
+            {[
+              [
+                "pH Level",
+                `${latest.ph_level}`,
+                latest.ph_level >= 6 && latest.ph_level <= 7.5 ? "Optimal" : "Low",
+                "70%",
+              ],
+              [
+                "Nitrogen",
+                `${Math.round(latest.nitrogen_mg_kg)} mg/kg`,
+                statusTag(latest.nitrogen_mg_kg, 45, 65),
+                `${Math.min(100, latest.nitrogen_mg_kg)}%`,
+              ],
+              [
+                "Phosphorus",
+                `${Math.round(latest.phosphorus_mg_kg)} mg/kg`,
+                statusTag(latest.phosphorus_mg_kg, 35, 45),
+                `${Math.min(100, latest.phosphorus_mg_kg + 25)}%`,
+              ],
+              [
+                "Potassium",
+                `${Math.round(latest.potassium_mg_kg)} mg/kg`,
+                statusTag(latest.potassium_mg_kg, 45, 60),
+                `${Math.min(100, latest.potassium_mg_kg + 10)}%`,
+              ],
+              [
+                "Soil Moisture",
+                `${Math.round(latest.moisture_pct)}%`,
+                statusTag(latest.moisture_pct, 30, 45),
+                `${Math.min(100, latest.moisture_pct + 25)}%`,
+              ],
+            ].map(([a, b, c, w]) => (
+              <article className="panel nutrient" key={a}>
+                <span>
+                  {a}
+                  <i className={c === "Low" ? "low" : ""}>{c}</i>
+                </span>
+                <strong>{b}</strong>
+                <div>
+                  <span style={{ width: w }} />
+                </div>
+                <small>Ideal range: {a === "pH Level" ? "6.0–7.5" : "45–80"}</small>
+              </article>
+            ))}
+          </div>
+
+          <section className="panel">
+            <PanelTitle title="Nutrient history" link="Last 6 months ⌄" />
+            <div className="soil-bars">
+              {latest.history_scores.map((h) => (
+                <div key={h.month}>
+                  <span style={{ height: `${h.score}%` }} />
+                  <small>{h.month}</small>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
+        </>
+      )}
 
       <Modal open={sampleModal} title="Add soil sample" onClose={() => setSampleModal(false)}>
         <form onSubmit={submitSample}>
@@ -1858,11 +1852,12 @@ export function CropDetails({
   notify: (msg: string) => void;
 }) {
   const [crop, setCrop] = useState<CropItem | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [actOpen, setActOpen] = useState(false);
-  const [stage, setStage] = useState("Flowering");
+  const [stage, setStage] = useState("Vegetative");
   const [healthStatus, setHealthStatus] = useState("Healthy");
-  const [growthPct, setGrowthPct] = useState("72");
+  const [growthPct, setGrowthPct] = useState("50");
   const [actTitle, setActTitle] = useState("");
 
   const load = () => {
@@ -1873,12 +1868,16 @@ export function CropDetails({
         setStage(r.crop.growth_stage);
         setHealthStatus(r.crop.health_status);
         setGrowthPct(String(r.crop.growth_pct));
+        setLoaded(true);
       })
       .catch(() => {
         api
           .crops()
-          .then((r) => r.crops[0] && setCrop(r.crops[0]))
-          .catch(() => {});
+          .then((r) => {
+            if (r.crops[0]) setCrop(r.crops[0]);
+            setLoaded(true);
+          })
+          .catch(() => setLoaded(true));
       });
   };
   useEffect(() => {
@@ -1906,7 +1905,7 @@ export function CropDetails({
       title: actTitle,
       category: "irrigate",
       field_name: crop.field_name,
-      activity_date: "2026-06-18",
+      activity_date: new Date().toISOString().slice(0, 10),
       activity_time: "5:30 PM",
     });
     setActOpen(false);
@@ -1914,33 +1913,22 @@ export function CropDetails({
     notify("Activity added for " + crop.name);
   };
 
-  const c: CropItem = crop || {
-    id: 1,
-    farm_id: 1,
-    name: "Basmati Rice",
-    variety: "Pusa 1121",
-    field_name: "North Field",
-    area_ha: 14.2,
-    planted_date: "14 Jun",
-    planted_days_ago: 46,
-    expected_harvest_date: "26 July 2026",
-    days_to_harvest: 42,
-    growth_stage: "Flowering",
-    growth_pct: 72,
-    health_status: "Healthy",
-    health_score: 94,
-    expected_yield_t_ha: 4.8,
-    yield_delta_note: "+8% vs target",
-    next_irrigation: "Today · At 5:30 PM",
-    last_fertilizer: "8 days · NPK 20:10:10",
-    timeline: [
-      { icon: "check", stage: "Land preparation", date: "Completed · 02 Jun", current: false },
-      { icon: "check", stage: "Sowing", date: "Completed · 14 Jun", current: false },
-      { icon: "sprout", stage: "Flowering", date: "Current stage · Day 46", current: true },
-      { icon: "calendar", stage: "Grain filling", date: "Expected · 28 Jun", current: false },
-      { icon: "farm", stage: "Harvest", date: "Expected · 26 Jul", current: false },
-    ],
-  };
+  if (!crop) {
+    return (
+      <>
+        <PageHeader page="crop-details" />
+        <section className="panel" style={{ padding: 24 }}>
+          <p>
+            {loaded
+              ? "No crops found for this account yet. Add a crop under Crop Management."
+              : "Loading crop details..."}
+          </p>
+        </section>
+      </>
+    );
+  }
+
+  const c: CropItem = crop;
 
   return (
     <>
@@ -2084,13 +2072,21 @@ export function CropDetails({
   );
 }
 
-export function CalendarPage({ notify }: { notify: (msg: string) => void }) {
+export function CalendarPage({
+  user,
+  notify,
+}: {
+  user?: UserProfile | null;
+  notify: (msg: string) => void;
+}) {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
   const [activities, setActivities] = useState<CalendarActivityItem[]>([]);
-  const [monthOffset, setMonthOffset] = useState(0); // 0 = June 2026
+  const [monthOffset, setMonthOffset] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("irrigate");
-  const [date, setDate] = useState("2026-06-18");
+  const [date, setDate] = useState(todayStr);
   const [time, setTime] = useState("5:30 PM");
 
   const load = () =>
@@ -2102,7 +2098,7 @@ export function CalendarPage({ notify }: { notify: (msg: string) => void }) {
     load();
   }, []);
 
-  const baseDate = new Date(2026, 5 + monthOffset, 1); // Month 5 = June
+  const baseDate = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
   const year = baseDate.getFullYear();
   const monthIdx = baseDate.getMonth();
   const monthName = baseDate.toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -2122,7 +2118,7 @@ export function CalendarPage({ notify }: { notify: (msg: string) => void }) {
       category,
       activity_date: date,
       activity_time: time,
-      field_name: "North Field",
+      field_name: user?.primary_farm_name || user?.district || "Main Field",
     });
     setTitle("");
     setModalOpen(false);
@@ -2130,7 +2126,6 @@ export function CalendarPage({ notify }: { notify: (msg: string) => void }) {
     load();
   };
 
-  const todayStr = "2026-06-18";
   const agendaItems = activities.filter((a) => a.activity_date === todayStr);
 
   return (
@@ -2450,21 +2445,23 @@ export function ProfilePage({
   notify: (msg: string) => void;
 }) {
   const [editOpen, setEditOpen] = useState(false);
-  const [fullName, setFullName] = useState(user?.full_name || "Arjun Reddy");
-  const [district, setDistrict] = useState(user?.district || "Warangal");
-  const [stateName, setStateName] = useState(user?.state || "Telangana");
-  const [primaryFarm, setPrimaryFarm] = useState(user?.primary_farm_name || "Green Valley Farm");
-  const [farmingType, setFarmingType] = useState(user?.farming_type || "Mixed crop farming");
-  const [soilType, setSoilType] = useState(user?.soil_type || "Loamy soil");
+  const [fullName, setFullName] = useState(user?.full_name || "");
+  const [district, setDistrict] = useState(user?.district || "");
+  const [stateName, setStateName] = useState(user?.state || "");
+  const [primaryFarm, setPrimaryFarm] = useState(user?.primary_farm_name || "");
+  const [farmingType, setFarmingType] = useState(user?.farming_type || "");
+  const [soilType, setSoilType] = useState(user?.soil_type || "");
+  const [experienceYears, setExperienceYears] = useState(String(user?.experience_years ?? 0));
 
   useEffect(() => {
     if (user) {
-      setFullName(user.full_name);
-      setDistrict(user.district);
-      setStateName(user.state);
-      setPrimaryFarm(user.primary_farm_name);
-      setFarmingType(user.farming_type);
-      setSoilType(user.soil_type);
+      setFullName(user.full_name || "");
+      setDistrict(user.district || "");
+      setStateName(user.state || "");
+      setPrimaryFarm(user.primary_farm_name || "");
+      setFarmingType(user.farming_type || "");
+      setSoilType(user.soil_type || "");
+      setExperienceYears(String(user.experience_years ?? 0));
     }
   }, [user]);
 
@@ -2477,11 +2474,20 @@ export function ProfilePage({
       primary_farm_name: primaryFarm,
       farming_type: farmingType,
       soil_type: soilType,
+      experience_years: parseInt(experienceYears) || 0,
     });
     onUserUpdated(res.user);
     setEditOpen(false);
     notify("Profile updated");
   };
+
+  const locParts = [user?.district, user?.state, user?.country].filter(Boolean);
+  const roleDesc = [
+    user?.farming_type || user?.role || "Farmer",
+    user?.experience_years ? `${user.experience_years} years experience` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <>
@@ -2506,21 +2512,21 @@ export function ProfilePage({
         }
       />
       <section className="profile-hero panel">
-        <div className="profile-avatar">{user?.initials || "AR"}</div>
+        <div className="profile-avatar">{user?.initials || "?"}</div>
         <div>
-          <h2>{user?.full_name || "Arjun Reddy"}</h2>
+          <h2>{user?.full_name || "Loading account..."}</h2>
           <p>
-            <Icon name="pin" size={15} /> {user?.district || "Warangal"},{" "}
-            {user?.state || "Telangana"}, {user?.country || "India"}
+            <Icon name="pin" size={15} />{" "}
+            {locParts.length ? locParts.join(", ") : "Location not set"}
           </p>
-          <span>Rice & cotton farmer · {user?.experience_years || 16} years experience</span>
+          <span>{roleDesc}</span>
         </div>
         <div>
-          <b>28.4 ha</b>
+          <b>{user?.stats?.total_farm_area_ha ?? 0} ha</b>
           <span>Total farm area</span>
         </div>
         <div>
-          <b>{user?.community_points || 842}</b>
+          <b>{user?.community_points ?? 0}</b>
           <span>Community points</span>
         </div>
       </section>
@@ -2529,11 +2535,11 @@ export function ProfilePage({
         <section className="panel">
           <PanelTitle title="Farm information" link="Edit" onClick={() => setEditOpen(true)} />
           {[
-            ["Primary farm", user?.primary_farm_name || "Green Valley Farm"],
-            ["Farming type", user?.farming_type || "Mixed crop farming"],
-            ["Main crops", (user?.main_crops || ["Rice", "Cotton", "Maize"]).join(", ")],
-            ["Soil type", user?.soil_type || "Loamy soil"],
-            ["Member since", user?.member_since || "March 2024"],
+            ["Primary farm", user?.primary_farm_name || "Not set"],
+            ["Farming type", user?.farming_type || "Not set"],
+            ["Main crops", user?.main_crops?.length ? user.main_crops.join(", ") : "None added"],
+            ["Soil type", user?.soil_type || "Not set"],
+            ["Member since", user?.member_since || "Recently joined"],
           ].map(([a, b]) => (
             <div className="info-row" key={a}>
               <span>{a}</span>
@@ -2550,25 +2556,24 @@ export function ProfilePage({
           />
           <div className="profile-stats">
             <div>
-              <b>24</b>
+              <b>{user?.stats?.posts_count ?? 0}</b>
               <span>Posts</span>
             </div>
             <div>
-              <b>186</b>
+              <b>{user?.stats?.comments_count ?? 0}</b>
               <span>Answers</span>
             </div>
             <div>
-              <b>1.2k</b>
-              <span>Connections</span>
+              <b>{user?.stats?.farms_count ?? 0}</b>
+              <span>Farms</span>
             </div>
           </div>
           <div className="badge-row">
-            <span>
-              <Icon name="sprout" /> Crop mentor
-            </span>
-            <span>
-              <Icon name="people" /> Helpful farmer
-            </span>
+            {(user?.badges?.length ? user.badges : ["Member"]).map((b) => (
+              <span key={b}>
+                <Icon name="sprout" /> {b}
+              </span>
+            ))}
           </div>
         </section>
       </div>
@@ -2599,10 +2604,21 @@ export function ProfilePage({
               <input value={soilType} onChange={(e) => setSoilType(e.target.value)} />
             </label>
           </div>
-          <label className="field">
-            <span>Farming type</span>
-            <input value={farmingType} onChange={(e) => setFarmingType(e.target.value)} />
-          </label>
+          <div className="two-col">
+            <label className="field">
+              <span>Farming type</span>
+              <input value={farmingType} onChange={(e) => setFarmingType(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>Years experience</span>
+              <input
+                type="number"
+                min="0"
+                value={experienceYears}
+                onChange={(e) => setExperienceYears(e.target.value)}
+              />
+            </label>
+          </div>
           <div className="rm-modal-actions">
             <Button variant="ghost" onClick={() => setEditOpen(false)}>
               Cancel

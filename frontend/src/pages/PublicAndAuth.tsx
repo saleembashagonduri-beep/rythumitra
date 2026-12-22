@@ -573,7 +573,7 @@ export function MarketingPage({ page, go }: { page: PageId; go: (p: PageId) => v
               <input
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
-                placeholder="Arjun"
+                placeholder="First name"
                 required
               />
             </label>
@@ -582,7 +582,7 @@ export function MarketingPage({ page, go }: { page: PageId; go: (p: PageId) => v
               <input
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
-                placeholder="Reddy"
+                placeholder="Last name"
               />
             </label>
           </div>
@@ -650,28 +650,9 @@ export function AuthPage({
         : await api.login(email, password);
       setAuthToken(res.access_token);
       onAuth(res.user);
-      go(register ? "onboarding" : "dashboard");
+      go(register || !res.user.onboarding_completed ? "onboarding" : "dashboard");
     } catch (err: any) {
       setError(err.message || "Authentication failed");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDemoLogin = async (
-    demoEmail = "arjun@rythumitra.ag",
-    demoPass = "farmer123",
-    target: PageId = "dashboard",
-  ) => {
-    setError("");
-    setSubmitting(true);
-    try {
-      const res = await api.login(demoEmail, demoPass);
-      setAuthToken(res.access_token);
-      onAuth(res.user);
-      go(target);
-    } catch (err: any) {
-      setError(err.message || "Demo login failed");
     } finally {
       setSubmitting(false);
     }
@@ -720,7 +701,7 @@ export function AuthPage({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="arjun@rythumitra.ag"
+              placeholder="you@example.com"
               required
             />
           </label>
@@ -731,7 +712,7 @@ export function AuthPage({
                 <input
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
+                  placeholder="Optional phone number"
                 />
               </label>
               <label className="field">
@@ -762,9 +743,6 @@ export function AuthPage({
               <label>
                 <input type="checkbox" defaultChecked /> Remember me
               </label>
-              <button type="button" onClick={() => handleDemoLogin()}>
-                Use demo farmer
-              </button>
             </div>
           )}
           <Button type="submit" disabled={submitting}>
@@ -774,23 +752,6 @@ export function AuthPage({
                 ? "Create free account"
                 : "Sign in to your farm"}
           </Button>
-          <div className="or">
-            <span>or continue with</span>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <Button variant="secondary" type="button" onClick={() => handleDemoLogin()}>
-              <b className="google-g">G</b> Continue as Arjun Reddy (Demo)
-            </Button>
-            {!register && (
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={() => handleDemoLogin("admin@rythumitra.ag", "admin1234", "admin")}
-              >
-                Sign in as Demo Administrator
-              </Button>
-            )}
-          </div>
         </form>
         <p className="switch-auth">
           {register ? "Already have an account?" : "New to Rythu Mitra?"}{" "}
@@ -813,18 +774,33 @@ export function Onboarding({
   onUserUpdated: (u: UserProfile) => void;
 }) {
   const [step, setStep] = useState(1);
-  const [fullName, setFullName] = useState(user?.full_name || "Arjun Reddy");
-  const [phone, setPhone] = useState(user?.phone || "+91 98765 43210");
+  const [fullName, setFullName] = useState(user?.full_name || "");
+  const [phone, setPhone] = useState(user?.phone || "");
   const [country, setCountry] = useState(user?.country || "India");
-  const [stateName, setStateName] = useState(user?.state || "Telangana");
-  const [district, setDistrict] = useState(user?.district || "Warangal");
-  const [farmSize, setFarmSize] = useState(user?.farm_size_tier || "10–50 hectares");
-  const [farmingType, setFarmingType] = useState(user?.farming_type || "Mixed farming");
+  const [stateName, setStateName] = useState(user?.state || "");
+  const [district, setDistrict] = useState(user?.district || "");
+  const [farmSize, setFarmSize] = useState(user?.farm_size_tier || "");
+  const [farmingType, setFarmingType] = useState(user?.farming_type || "");
   const [mainCrops, setMainCrops] = useState<string[]>(
-    user?.main_crops?.length ? user.main_crops : ["Rice", "Cotton"],
+    user?.main_crops?.length ? user.main_crops : [],
   );
   const [language, setLanguage] = useState(user?.preferred_language || "English");
   const [saving, setSaving] = useState(false);
+
+  React.useEffect(() => {
+    if (!user) return;
+    setFullName((v) => v || user.full_name || "");
+    setPhone((v) => v || user.phone || "");
+    setCountry((v) => v || user.country || "India");
+    setStateName((v) => v || user.state || "");
+    setDistrict((v) => v || user.district || "");
+    setFarmSize((v) => v || user.farm_size_tier || "");
+    setFarmingType((v) => v || user.farming_type || "");
+    if (user.main_crops?.length) {
+      setMainCrops((prev) => (prev.length ? prev : user.main_crops));
+    }
+    if (user.preferred_language) setLanguage(user.preferred_language);
+  }, [user]);
 
   const steps = [
     "Personal info",
@@ -928,7 +904,7 @@ export function Onboarding({
               <input
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Arjun Reddy"
+                placeholder="Enter your full name"
               />
             </label>
             <label className="field">
@@ -936,7 +912,7 @@ export function Onboarding({
               <input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="+91 98765 43210"
+                placeholder="Enter phone number"
               />
             </label>
           </div>
@@ -948,7 +924,7 @@ export function Onboarding({
               <input
                 value={stateName}
                 onChange={(e) => setStateName(e.target.value)}
-                placeholder="Telangana"
+                placeholder="Enter state or province"
               />
             </label>
             <label className="field">
@@ -956,7 +932,7 @@ export function Onboarding({
               <input
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Warangal"
+                placeholder="Enter city or district"
               />
             </label>
           </div>

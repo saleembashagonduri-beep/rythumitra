@@ -19,7 +19,7 @@ export function AdminPage({ page, notify }: { page: PageId; notify: (msg: string
     role: "Farmer",
     title: "",
     content_type: "Article",
-    author: "Dr. Maya Rao",
+    author: "",
   });
 
   const load = async () => {
@@ -53,27 +53,25 @@ export function AdminPage({ page, notify }: { page: PageId; notify: (msg: string
       <>
         <PageHeader page={page} />
         <div className="rm-banner error">
-          {authError}. Please sign in with an Administrator account (`admin@rythumitra.ag`).
+          {authError}. Please sign in with an Administrator account.
         </div>
       </>
     );
   }
 
   if (page === "admin") {
-    const k = overview?.kpis || {
-      total_farmers: "2.4M",
-      active_today: "684k",
-      countries: "42",
-      farms_managed: "3.8M",
-      local_users: 4,
-      local_farms: 3,
-    };
-    const sys = overview?.system_health || [
-      { service: "API services", uptime: "99.99%" },
-      { service: "AI inference", uptime: "99.96%" },
-      { service: "Weather data", uptime: "99.98%" },
-      { service: "Market feeds", uptime: "99.91%" },
-    ];
+    if (!overview) {
+      return (
+        <>
+          <PageHeader page="admin" />
+          <section className="panel" style={{ padding: 24 }}>
+            <p>Loading platform metrics...</p>
+          </section>
+        </>
+      );
+    }
+    const k = overview.kpis;
+    const sys = overview.system_health || [];
     return (
       <>
         <PageHeader
@@ -87,22 +85,27 @@ export function AdminPage({ page, notify }: { page: PageId; notify: (msg: string
         <div className="metrics-grid">
           <MetricCard
             icon="people"
-            label="Total farmers"
+            label="Total users"
             value={k.total_farmers}
-            note={`${k.local_users} active local accounts`}
+            note={`${k.local_users} registered accounts`}
           />
           <MetricCard
             icon="spark"
-            label="Active today"
+            label="Active accounts"
             value={k.active_today}
-            note="28.4% daily rate"
+            note={k.active_rate_note || "Live status"}
           />
-          <MetricCard icon="pin" label="Countries" value={k.countries} note="6 new this year" />
+          <MetricCard
+            icon="pin"
+            label="Countries"
+            value={k.countries}
+            note={`${k.local_scans ?? 0} AI scans recorded`}
+          />
           <MetricCard
             icon="farm"
             label="Farms managed"
             value={k.farms_managed}
-            note={`${k.local_farms} synced locally`}
+            note={`${k.local_farms} synced farms`}
           />
         </div>
         <div className="dashboard-grid">
@@ -188,15 +191,52 @@ export function AdminPage({ page, notify }: { page: PageId; notify: (msg: string
       <div className="metrics-grid">
         <MetricCard
           icon="people"
-          label={page === "users" ? "Total users" : "Records"}
-          value={
-            page === "users" ? String(users.length || "2.4M") : String(content.length || "12,480")
+          label={
+            page === "users" ? "Total users" : page === "content" ? "Content items" : "Countries"
           }
-          note="+8.4% this month"
+          value={
+            page === "users"
+              ? String(users.length)
+              : page === "content"
+                ? String(content.length)
+                : String(analytics.length)
+          }
+          note="Live database records"
         />
-        <MetricCard icon="check" label="Active" value="94.8%" note="Healthy activity" />
-        <MetricCard icon="bell" label="Needs review" value="28" note="7 high priority" />
-        <MetricCard icon="chart" label="Growth" value="+12.8%" note="Month over month" />
+        <MetricCard
+          icon="check"
+          label={
+            page === "users" ? "Active" : page === "content" ? "Published" : "Total active users"
+          }
+          value={
+            page === "users"
+              ? String(users.filter((u) => u.status === "Active").length)
+              : page === "content"
+                ? String(content.filter((c) => c.status === "Published").length)
+                : String(analytics.reduce((s, r) => s + (parseInt(r.active_users) || 0), 0))
+          }
+          note="Current status"
+        />
+        <MetricCard
+          icon="bell"
+          label="Needs review"
+          value={String(
+            page === "users"
+              ? users.filter((u) => u.status !== "Active").length
+              : content.filter((c) => c.status !== "Published").length,
+          )}
+          note="Open queue"
+        />
+        <MetricCard
+          icon="chart"
+          label="Total AI scans"
+          value={
+            page === "analytics"
+              ? String(analytics.reduce((s, r) => s + (parseInt(r.ai_scans) || 0), 0))
+              : String(users.length + content.length)
+          }
+          note="Across records"
+        />
       </div>
 
       <div className="toolbar">
