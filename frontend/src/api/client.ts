@@ -67,6 +67,14 @@ export interface UserProfile {
   joined_label: string;
   onboarding_completed: boolean;
   initials: string;
+  stats?: {
+    total_farm_area_ha: number;
+    farms_count: number;
+    crops_count: number;
+    posts_count: number;
+    comments_count: number;
+    scans_count: number;
+  };
 }
 
 export interface FarmItem {
@@ -293,7 +301,7 @@ export const api = {
   // Dashboard, Farms, Crops
   dashboard: () => request<any>("/api/v1/dashboard"),
   farms: (q = "", statusFilter = "") =>
-    request<{ farms: FarmItem[] }>(
+    request<{ farms: FarmItem[]; total_harvest_t?: number }>(
       `/api/v1/farms?q=${encodeURIComponent(q)}&status_filter=${encodeURIComponent(statusFilter)}`,
     ),
   createFarm: (payload: Record<string, unknown>) =>
