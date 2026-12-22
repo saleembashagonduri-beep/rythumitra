@@ -8,11 +8,11 @@ from typing import Optional
 
 import jwt
 from fastapi import Depends, Header, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from models import User
+from models import CommunityComment, CommunityPost, Crop, DiseaseScan, Farm, User
 
 logger = logging.getLogger("rythu_mitra.auth")
 
@@ -76,6 +76,25 @@ def serialize_user(user: User) -> dict:
         "onboarding_completed": user.onboarding_completed,
         "initials": initials,
     }
+
+
+async def serialize_user_with_stats(user: User, db: AsyncSession) -> dict:
+    data = serialize_user(user)
+    area_res = await db.execute(select(func.coalesce(func.sum(Farm.area_ha), 0.0)).where(Farm.user_id == user.id))
+    farms_res = await db.execute(select(func.count(Farm.id)).where(Farm.user_id == user.id))
+    crops_res = await db.execute(select(func.count(Crop.id)).where(Crop.user_id == user.id))
+    posts_res = await db.execute(select(func.count(CommunityPost.id)).where(CommunityPost.user_id == user.id))
+    comments_res = await db.execute(select(func.count(CommunityComment.id)).where(CommunityComment.user_id == user.id))
+    scans_res = await db.execute(select(func.count(DiseaseScan.id)).where(DiseaseScan.user_id == user.id))
+    data["stats"] = {
+        "total_farm_area_ha": round(float(area_res.scalar() or 0.0), 1),
+        "farms_count": int(farms_res.scalar() or 0),
+        "crops_count": int(crops_res.scalar() or 0),
+        "posts_count": int(posts_res.scalar() or 0),
+        "comments_count": int(comments_res.scalar() or 0),
+        "scans_count": int(scans_res.scalar() or 0),
+    }
+    return data
 
 
 async def get_current_user(
