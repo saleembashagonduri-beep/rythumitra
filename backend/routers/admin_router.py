@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import csv
 import io
 
@@ -20,25 +21,30 @@ router = APIRouter(
 
 @router.get("/overview")
 async def admin_overview(db: AsyncSession = Depends(get_db)):
-    user_count = (await db.execute(select(func.count(User.id)))).scalar() or 0
-    farm_count = (await db.execute(select(func.count(Farm.id)))).scalar() or 0
-    scan_count = (await db.execute(select(func.count(DiseaseScan.id)))).scalar() or 0
+    user_count = int((await db.execute(select(func.count(User.id)))).scalar() or 0)
+    active_count = int((await db.execute(select(func.count(User.id)).where(User.status == "Active"))).scalar() or 0)
+    farm_count = int((await db.execute(select(func.count(Farm.id)))).scalar() or 0)
+    scan_count = int((await db.execute(select(func.count(DiseaseScan.id)))).scalar() or 0)
+    countries_res = await db.execute(select(func.count(func.distinct(User.country))).where(User.country != ""))
+    country_count = int(countries_res.scalar() or 0)
+    active_pct = round((active_count / user_count) * 100, 1) if user_count else 0.0
 
     return {
         "kpis": {
-            "total_farmers": "2.4M",
+            "total_farmers": str(user_count),
             "local_users": user_count,
-            "active_today": "684k",
-            "countries": "42",
-            "farms_managed": "3.8M",
+            "active_today": str(active_count),
+            "active_rate_note": f"{active_pct}% active accounts",
+            "countries": str(country_count),
+            "farms_managed": str(farm_count),
             "local_farms": farm_count,
             "local_scans": scan_count,
         },
         "system_health": [
-            {"service": "API services", "uptime": "99.99%"},
-            {"service": "AI inference", "uptime": "99.96%"},
-            {"service": "Weather data", "uptime": "99.98%"},
-            {"service": "Market feeds", "uptime": "99.91%"},
+            {"service": "Users registered", "uptime": f"{user_count}"},
+            {"service": "Active accounts", "uptime": f"{active_count}"},
+            {"service": "Farms synced", "uptime": f"{farm_count}"},
+            {"service": "Disease scans", "uptime": f"{scan_count}"},
         ],
     }
 
@@ -81,7 +87,7 @@ async def admin_create_user(payload: AdminUserCreate, db: AsyncSession = Depends
         country=payload.country,
         role=payload.role,
         status=payload.status,
-        joined_label="18 Jun 2026",
+        joined_label=datetime.now(timezone.utc).strftime("%d %b %Y"),
     )
     db.add(user)
     await db.commit()
@@ -186,15 +192,33 @@ async def admin_update_content(
 
 
 @router.get("/analytics")
-async def admin_analytics():
-    return {
-        "rows": [
-            {"country": "India", "active_users": "1,284,620", "growth": "+14.2%", "ai_scans": "4.8M", "engagement": "78%"},
-            {"country": "Brazil", "active_users": "286,410", "growth": "+18.7%", "ai_scans": "1.2M", "engagement": "72%"},
-            {"country": "Kenya", "active_users": "194,820", "growth": "+22.4%", "ai_scans": "684K", "engagement": "81%"},
-            {"country": "Indonesia", "active_users": "148,220", "growth": "+11.6%", "ai_scans": "542K", "engagement": "69%"},
-        ]
-    }
+async def admin_analytics(db: AsyncSession = Depends(get_db)):
+    users = (await db.execute(select(User))).scalars().all()
+    scans = (await db.execute(select(DiseaseScan))).scalars().all()
+    user_country = {u.id: (u.country or "Unspecified") for u in users}
+    by_country: dict[str, dict] = {}
+    for u in users:
+        c = u.country or "Unspecified"
+        bucket = by_country.setdefault(c, {"users": 0, "active": 0, "scans": 0})
+        bucket["users"] += 1
+        if u.status == "Active":
+            bucket["active"] += 1
+    for s in scans:
+        c = user_country.get(s.user_id, "Unspecified")
+        if c in by_country:
+            by_country[c]["scans"] += 1
+
+    rows = []
+    for country_name, vals in sorted(by_country.items(), key=lambda kv: -kv[1]["users"]):
+        eng = round((vals["active"] / vals["users"]) * 100) if vals["users"] else 0
+        rows.append({
+            "country": country_name,
+            "active_users": str(vals["active"]),
+            "growth": f"{vals['users']} total",
+            "ai_scans": str(vals["scans"]),
+            "engagement": f"{eng}%",
+        })
+    return {"rows": rows}
 
 
 @router.get("/export")

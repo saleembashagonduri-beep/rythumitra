@@ -64,8 +64,14 @@ async def get_dashboard(
     markets_res = await db.execute(select(MarketPrice).order_by(MarketPrice.id))
     markets = markets_res.scalars().all()
 
-    weather_res = await db.execute(select(WeatherSnapshot).where(WeatherSnapshot.location.ilike(f"%{current_user.district or 'Warangal'}%")))
-    weather = weather_res.scalar_one_or_none()
+    user_loc = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
+    weather_query = current_user.district or current_user.country or ""
+    weather = None
+    if weather_query:
+        weather_res = await db.execute(
+            select(WeatherSnapshot).where(WeatherSnapshot.location.ilike(f"%{weather_query}%")).limit(1)
+        )
+        weather = weather_res.scalar_one_or_none()
     if not weather:
         w_any = await db.execute(select(WeatherSnapshot).limit(1))
         weather = w_any.scalar_one_or_none()
@@ -83,14 +89,13 @@ async def get_dashboard(
     attention_crops = [c for c in crops if c.health_status == "Attention"]
     risk_crops = [c for c in crops if c.health_status == "At Risk"]
 
-    healthy_ha = round(sum(c.area_ha for c in healthy_crops), 1) or 22.8
-    attention_ha = round(sum(c.area_ha for c in attention_crops), 1) or 4.2
-    risk_ha = round(sum(c.area_ha for c in risk_crops), 1) or 1.4
-    base_health = round(sum(c.health_score for c in crops) / len(crops)) if crops else 92
-    base_harvest_t = round(sum(c.area_ha * c.expected_yield_t_ha for c in crops), 1) or 86.2
+    healthy_ha = round(sum(c.area_ha for c in healthy_crops), 1)
+    attention_ha = round(sum(c.area_ha for c in attention_crops), 1)
+    risk_ha = round(sum(c.area_ha for c in risk_crops), 1)
+    base_health = round(sum(c.health_score for c in crops) / len(crops)) if crops else 0
+    base_harvest_t = round(sum(c.area_ha * c.expected_yield_t_ha for c in crops), 1)
 
-    loc_query = f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}"
-    live_wx = await fetch_live_weather(loc_query)
+    live_wx = await fetch_live_weather(user_loc)
     nasa_agro = None
     if live_wx:
         coords = live_wx["coordinates"]
@@ -99,7 +104,7 @@ async def get_dashboard(
     yield_factor = nasa_agro["yield_factor"] if nasa_agro else 1.0
     expected_harvest_t = round(base_harvest_t * yield_factor, 1)
     avg_health = base_health
-    if live_wx and live_wx.get("soil_moisture_pct", 35) < 22:
+    if base_health > 0 and live_wx and live_wx.get("soil_moisture_pct", 35) < 22:
         avg_health = max(65, base_health - 3)
 
     live_mandi = await fetch_agmarknet_prices()
@@ -127,9 +132,10 @@ async def get_dashboard(
         ]
     )
 
+    field_label = (current_user.district or current_user.primary_farm_name or current_user.country or "YOUR FARM").upper()
     banner = (
         {
-            "field": (current_user.district or "NORTH FIELD").upper(),
+            "field": field_label,
             "temp_c": live_wx["temp_c"],
             "condition": live_wx["condition"],
             "feels_like_c": live_wx["feels_like_c"],
@@ -142,15 +148,15 @@ async def get_dashboard(
         }
         if live_wx
         else {
-            "field": "NORTH FIELD",
+            "field": field_label,
             "temp_c": weather.temp_c if weather else 28,
             "condition": weather.condition if weather else "Clear skies",
             "feels_like_c": weather.feels_like_c if weather else 30,
             "humidity_pct": weather.humidity_pct if weather else 64,
             "wind_kmh": weather.wind_kmh if weather else 12,
             "rain_chance_pct": weather.rain_chance_pct if weather else 20,
-            "advice_title": "Good day for irrigation",
-            "advice_window": "Best window: 5:30–7:00 PM",
+            "advice_title": weather.advisory_title if weather else "Check local field forecast",
+            "advice_window": f"Updated for {current_user.district or current_user.country or 'your farm'}",
             "source": "Cached Snapshot",
         }
     )
@@ -166,14 +172,18 @@ async def get_dashboard(
             "expected_harvest_t": expected_harvest_t,
             "harvest_delta": (
                 f"{((yield_factor - 1.0) * 100):+.1f}% live agro outlook (NASA POWER)"
-                if nasa_agro
-                else "+12.4% vs. last season"
+                if nasa_agro and crops
+                else "Add crops to project harvest"
+                if not crops
+                else "Based on active crops"
             ),
             "crop_health_pct": avg_health,
             "health_note": (
                 f"Soil moisture {live_wx['soil_moisture_pct']}% · {live_wx['source']}"
-                if live_wx
-                else "Excellent overall"
+                if live_wx and crops
+                else "No active crops tracked yet"
+                if not crops
+                else "Monitored from active crops"
             ),
         },
         "health_breakdown": {
@@ -193,8 +203,20 @@ async def get_dashboard(
             for a in activities
         ],
         "recommendation": {
-            "title": live_wx["advisory_title"] if live_wx else "Rain expected tomorrow evening",
-            "body": live_wx["advisory_body"] if live_wx else "Consider postponing fertilizer application in North Field until Thursday morning.",
+            "title": (
+                live_wx["advisory_title"]
+                if live_wx
+                else "Add your farm details"
+                if not farms
+                else "Monitor field conditions"
+            ),
+            "body": (
+                live_wx["advisory_body"]
+                if live_wx
+                else "Register your farms and active crops to unlock personalized irrigation and harvest advisories."
+                if not crops
+                else f"Review scheduled tasks across your {len(crops)} active crop(s)."
+            ),
         },
         "agro_telemetry": nasa_agro,
     }
@@ -214,7 +236,10 @@ async def list_farms(
         farms = [f for f in farms if ql in f.name.lower() or ql in f.location.lower() or ql in f.farming_type.lower()]
     if status_filter and status_filter != "All":
         farms = [f for f in farms if f.status.lower() == status_filter.lower()]
-    return {"farms": [serialize_farm(f) for f in farms]}
+    crops_res = await db.execute(select(Crop).where(Crop.user_id == current_user.id))
+    user_crops = crops_res.scalars().all()
+    total_harvest_t = round(sum(c.area_ha * c.expected_yield_t_ha for c in user_crops), 1)
+    return {"farms": [serialize_farm(f) for f in farms], "total_harvest_t": total_harvest_t}
 
 
 @router.post("/farms", status_code=status.HTTP_201_CREATED)
@@ -289,7 +314,8 @@ async def list_crops(
     if status_filter and status_filter != "All":
         crops = [c for c in crops if c.health_status.lower() == status_filter.lower()]
 
-    live_wx = await fetch_live_weather(f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}")
+    loc_str = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
+    live_wx = await fetch_live_weather(loc_str)
     nasa = await fetch_nasa_agro_summary(live_wx["coordinates"]["lat"], live_wx["coordinates"]["lon"]) if live_wx else None
     yield_factor = nasa["yield_factor"] if nasa else 1.0
 
@@ -362,7 +388,8 @@ async def get_crop(
     if not crop:
         raise HTTPException(status_code=404, detail="Crop not found")
     data = serialize_crop(crop)
-    live_wx = await fetch_live_weather(f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}")
+    loc_str = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
+    live_wx = await fetch_live_weather(loc_str)
     if live_wx:
         nasa = await fetch_nasa_agro_summary(live_wx["coordinates"]["lat"], live_wx["coordinates"]["lon"])
         factor = nasa["yield_factor"] if nasa else 1.0

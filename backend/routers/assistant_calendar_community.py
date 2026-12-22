@@ -135,14 +135,14 @@ async def send_chat_message(
     ).scalar_one_or_none()
     markets = (await db.execute(select(MarketPrice))).scalars().all()
 
-    loc = f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}"
+    loc = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
     live_wx = await fetch_live_weather(loc)
     reply_lang = payload.language or conv.language or current_user.preferred_language or "English"
     gem = await generate_gemini_chat_reply(
         prompt=payload.content,
         user_name=current_user.full_name,
-        district=current_user.district or "Warangal",
-        country=current_user.country or "India",
+        district=current_user.district or "",
+        country=current_user.country or "",
         language=reply_lang,
         crops=crops,
         live_weather=live_wx,

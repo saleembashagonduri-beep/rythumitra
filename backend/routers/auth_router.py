@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,11 +8,11 @@ from auth import (
     create_access_token,
     get_current_user,
     hash_password,
-    serialize_user,
+    serialize_user_with_stats,
     verify_password,
 )
 from database import get_db
-from models import CountryConfig, Farm, Notification, User
+from models import AiConversation, AiMessage, CountryConfig, Farm, Notification, User
 from schemas import LoginRequest, OnboardingRequest, ProfileUpdateRequest, RegisterRequest
 
 router = APIRouter(prefix="/api/v1", tags=["auth-and-config"])
@@ -51,6 +53,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="An account with this email already exists")
 
+    now = datetime.now(timezone.utc)
     user = User(
         full_name=payload.full_name.strip() or "Farmer",
         email=email,
@@ -59,13 +62,40 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
         role=payload.role or "Farmer",
         status="Active",
         country=payload.country or "India",
+        state="",
+        district="",
+        farm_size_tier="",
+        farming_type="",
+        main_crops=[],
+        preferred_language="English",
+        experience_years=0,
+        community_points=0,
+        primary_farm_name="",
+        soil_type="",
         onboarding_completed=False,
-        badges=["New grower"],
-        member_since="June 2026",
-        joined_label="18 Jun 2026",
+        badges=[],
+        member_since=now.strftime("%B %Y"),
+        joined_label=now.strftime("%d %b %Y"),
     )
     db.add(user)
     await db.flush()
+
+    first_name = user.full_name.split()[0]
+    conv = AiConversation(
+        user_id=user.id,
+        title="Farm advisory",
+        bucket="TODAY",
+        language="English",
+    )
+    db.add(conv)
+    await db.flush()
+    db.add(
+        AiMessage(
+            conversation_id=conv.id,
+            role="assistant",
+            content=f"Welcome, {first_name}. Ask me anything about your crops, weather, soil, or markets.",
+        )
+    )
 
     db.add(
         Notification(
@@ -82,7 +112,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
     await db.refresh(user)
 
     token = create_access_token(user)
-    return {"access_token": token, "token_type": "bearer", "user": serialize_user(user)}
+    return {"access_token": token, "token_type": "bearer", "user": await serialize_user_with_stats(user, db)}
 
 
 @router.post("/auth/login")
@@ -94,12 +124,12 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     token = create_access_token(user)
-    return {"access_token": token, "token_type": "bearer", "user": serialize_user(user)}
+    return {"access_token": token, "token_type": "bearer", "user": await serialize_user_with_stats(user, db)}
 
 
 @router.get("/auth/me")
-async def get_me(current_user: User = Depends(get_current_user)):
-    return {"user": serialize_user(current_user)}
+async def get_me(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return {"user": await serialize_user_with_stats(current_user, db)}
 
 
 @router.put("/auth/onboarding")
@@ -137,15 +167,18 @@ async def save_onboarding(
             "10–50 hectares": 14.2,
             "50+ hectares": 54.0,
         }
-        area = size_map.get(current_user.farm_size_tier, 6.4)
+        area = size_map.get(current_user.farm_size_tier, 5.0)
+        farm_name = current_user.primary_farm_name or f"{current_user.district or current_user.full_name.split()[0]} Farm"
+        if not current_user.primary_farm_name:
+            current_user.primary_farm_name = farm_name
         starter = Farm(
             user_id=current_user.id,
-            name=current_user.primary_farm_name or f"{current_user.district or 'My'} Home Farm",
-            location=current_user.district or "Warangal",
-            state=current_user.state or "Telangana",
+            name=farm_name,
+            location=current_user.district or current_user.country or "Home Location",
+            state=current_user.state or "",
             area_ha=area,
             farming_type=current_user.farming_type or "Mixed farming",
-            active_fields=2,
+            active_fields=1,
             status="Active",
             progress_pct=80,
             soil_type=current_user.soil_type or "Loamy soil",
@@ -154,7 +187,7 @@ async def save_onboarding(
 
     await db.commit()
     await db.refresh(current_user)
-    return {"user": serialize_user(current_user)}
+    return {"user": await serialize_user_with_stats(current_user, db)}
 
 
 @router.put("/auth/profile")
@@ -168,4 +201,4 @@ async def update_profile(
         setattr(current_user, field, value)
     await db.commit()
     await db.refresh(current_user)
-    return {"user": serialize_user(current_user)}
+    return {"user": await serialize_user_with_stats(current_user, db)}

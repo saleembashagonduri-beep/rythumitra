@@ -141,7 +141,7 @@ async def list_soil_samples(
         .order_by(SoilSample.id.desc())
     )
     samples = res.scalars().all()
-    loc = f"{current_user.district or 'Warangal'}, {current_user.country or 'India'}"
+    loc = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
     live_telemetry = await fetch_live_soil_telemetry(loc)
     return {"samples": [serialize_soil(s) for s in samples], "live_telemetry": live_telemetry}
 
@@ -353,6 +353,8 @@ async def get_markets(
             "trend_series": [round(v * factor, 1) for v in p["trend_series"]],
         })
 
+    avg_chg = round(sum(p["change_pct"] for p in items) / len(items), 1) if items else 0.0
+    avg_idx = round(sum(p["price_per_quintal"] for p in raw_rows) / len(raw_rows) * factor / 3.2, 0) if raw_rows else 0
     return {
         "country": country,
         "currency": cur_code,
@@ -361,11 +363,11 @@ async def get_markets(
         "fx_source": live_fx["source"] if live_fx else "Static Reference",
         "fx_updated_at": live_fx["updated_at"] if live_fx else "",
         "kpis": {
-            "market_index": "1,284",
-            "index_note": "+2.8% today",
-            "crops_tracked": 48,
-            "nearby_markets": 12,
-            "alerts_count": len(alerts) + 4,
+            "market_index": f"{int(avg_idx):,}" if avg_idx else "—",
+            "index_note": f"{avg_chg:+.1f}% avg change",
+            "crops_tracked": len(items),
+            "nearby_markets": len({r["market_name"] for r in raw_rows}),
+            "alerts_count": len(alerts),
             "triggered_count": sum(1 for a in alerts if a.triggered),
         },
         "prices": items,
