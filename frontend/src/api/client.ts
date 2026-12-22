@@ -312,12 +312,13 @@ export const api = {
     }),
 
   // Disease & Soil
-  diseaseScans: () => request<{ scans: DiseaseScanItem[] }>("/api/v1/disease/scans"),
+  diseaseScans: () =>
+    request<{ scans: DiseaseScanItem[]; ai_provider?: string }>("/api/v1/disease/scans"),
   analyzeDisease: (cropType: string, file?: File | null) => {
     const fd = new FormData();
     fd.append("crop_type", cropType);
     if (file) fd.append("image", file);
-    return request<{ scan: DiseaseScanItem }>("/api/v1/disease/analyze", {
+    return request<{ scan: DiseaseScanItem; ai_provider?: string }>("/api/v1/disease/analyze", {
       method: "POST",
       body: fd,
     });
@@ -352,14 +353,19 @@ export const api = {
 
   // Assistant & Calendar
   conversations: () =>
-    request<{ conversations: ConversationItem[] }>("/api/v1/assistant/conversations"),
+    request<{ conversations: ConversationItem[]; ai_provider?: string }>(
+      "/api/v1/assistant/conversations",
+    ),
   createConversation: (title = "New farm advisory", language = "English") =>
-    request<{ conversation: ConversationItem }>("/api/v1/assistant/conversations", {
-      method: "POST",
-      body: JSON.stringify({ title, language }),
-    }),
+    request<{ conversation: ConversationItem; ai_provider?: string }>(
+      "/api/v1/assistant/conversations",
+      {
+        method: "POST",
+        body: JSON.stringify({ title, language }),
+      },
+    ),
   sendChatMessage: (convId: number, content: string, language = "English") =>
-    request<{ conversation: ConversationItem }>(
+    request<{ conversation: ConversationItem; ai_provider?: string }>(
       `/api/v1/assistant/conversations/${convId}/messages`,
       {
         method: "POST",
