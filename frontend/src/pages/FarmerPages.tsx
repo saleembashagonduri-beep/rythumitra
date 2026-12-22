@@ -1434,6 +1434,18 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
   const [language, setLanguage] = useState("English");
   const [aiProvider, setAiProvider] = useState("Farm context enabled");
   const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speakingId, setSpeakingId] = useState<number | string | null>(null);
+  const [attachedImage, setAttachedImage] = useState<File | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  const langToLocale: Record<string, string> = {
+    English: "en-IN",
+    తెలుగు: "te-IN",
+    हिन्दी: "hi-IN",
+    Kiswahili: "sw-KE",
+  };
 
   useEffect(() => {
     api
@@ -1448,6 +1460,10 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
 
   const activeConv = convs.find((c) => c.id === activeId) || convs[0];
 
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [activeConv?.messages?.length, sending]);
+
   const newConv = async () => {
     const res = await api.createConversation("New farm advisory", language);
     setConvs((prev) => [res.conversation, ...prev]);
@@ -1456,14 +1472,47 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
     notify("Started a new Mitra AI conversation");
   };
 
+  const removeConv = async (convId: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await api.deleteConversation(convId);
+      setConvs((prev) => {
+        const next = prev.filter((c) => c.id !== convId);
+        if (activeId === convId) setActiveId(next[0]?.id ?? null);
+        return next;
+      });
+      notify("Conversation deleted");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not delete conversation");
+    }
+  };
+
   const send = async (overrideText?: string) => {
     const msg = (overrideText ?? text).trim();
-    if (!msg || !activeConv || sending) return;
+    if ((!msg && !attachedImage) || sending) return;
+
+    let targetId = activeConv?.id;
+    if (!targetId) {
+      const created = await api.createConversation("New farm advisory", language);
+      setConvs([created.conversation]);
+      setActiveId(created.conversation.id);
+      targetId = created.conversation.id;
+    }
+
+    const fileToSend = overrideText ? null : attachedImage;
     setSending(true);
     setText("");
+    if (!overrideText) setAttachedImage(null);
     try {
-      const res = await api.sendChatMessage(activeConv.id, msg, language);
-      setConvs((prev) => prev.map((c) => (c.id === activeConv.id ? res.conversation : c)));
+      const res = fileToSend
+        ? await api.sendChatMediaMessage(
+            targetId,
+            msg || "Analyze this crop photo and advise me.",
+            language,
+            fileToSend,
+          )
+        : await api.sendChatMessage(targetId, msg, language);
+      setConvs((prev) => prev.map((c) => (c.id === targetId ? res.conversation : c)));
       if (res.ai_provider) setAiProvider(res.ai_provider);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not send message");
@@ -1471,6 +1520,79 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
       setSending(false);
     }
   };
+
+  const toggleVoiceInput = () => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      notify("Voice input is not supported in this browser");
+      return;
+    }
+    if (listening) {
+      setListening(false);
+      return;
+    }
+    const recognition = new SR();
+    recognition.lang = langToLocale[language] || "en-IN";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    setListening(true);
+    recognition.onresult = (event: any) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript || "";
+      if (transcript) {
+        setText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+      setListening(false);
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      notify("Could not capture voice — please check microphone permission");
+    };
+    recognition.onend = () => setListening(false);
+    recognition.start();
+  };
+
+  const speakMessage = (id: number | string, content: string) => {
+    if (!("speechSynthesis" in window)) {
+      notify("Read-aloud is not supported in this browser");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    if (speakingId === id) {
+      setSpeakingId(null);
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(content);
+    utter.lang = langToLocale[language] || "en-IN";
+    utter.onend = () => setSpeakingId(null);
+    utter.onerror = () => setSpeakingId(null);
+    setSpeakingId(id);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const saveReplyToCalendar = async (content: string) => {
+    try {
+      await api.createActivity({
+        title: content.split(/[.!?\n]/)[0].slice(0, 48) || "Mitra AI task",
+        category: "irrigate",
+        field_name: "Main Field",
+        activity_date: new Date().toISOString().slice(0, 10),
+        activity_time: "5:30 PM",
+        notes: content,
+      });
+      notify("Saved advisory to your farming calendar");
+    } catch {
+      notify("Could not save task");
+    }
+  };
+
+  const quickPrompts = [
+    "What needs attention today?",
+    "When should I irrigate & spray?",
+    "Fertilizer dose for my crops",
+    "Check market prices & sell timing",
+    "Eligible government schemes",
+    "Organic pest control advice",
+  ];
 
   return (
     <>
@@ -1500,11 +1622,18 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
             .map((c) => (
               <button
                 key={c.id}
-                className={activeConv?.id === c.id ? "active" : ""}
+                className={activeConv?.id === c.id ? "active chat-hist-item" : "chat-hist-item"}
                 onClick={() => setActiveId(c.id)}
               >
                 <Icon name="spark" size={16} />
-                {c.title}
+                <span className="chat-hist-title">{c.title}</span>
+                <span
+                  className="chat-del-btn"
+                  title="Delete conversation"
+                  onClick={(e) => removeConv(c.id, e)}
+                >
+                  ×
+                </span>
               </button>
             ))}
           <small>PREVIOUS</small>
@@ -1513,11 +1642,18 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
             .map((c) => (
               <button
                 key={c.id}
-                className={activeConv?.id === c.id ? "active" : ""}
+                className={activeConv?.id === c.id ? "active chat-hist-item" : "chat-hist-item"}
                 onClick={() => setActiveId(c.id)}
               >
                 <Icon name="spark" size={16} />
-                {c.title}
+                <span className="chat-hist-title">{c.title}</span>
+                <span
+                  className="chat-del-btn"
+                  title="Delete conversation"
+                  onClick={(e) => removeConv(c.id, e)}
+                >
+                  ×
+                </span>
               </button>
             ))}
         </aside>
@@ -1528,9 +1664,10 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
               <Icon name="spark" />
             </div>
             <div>
-              <b>Mitra AI</b>
+              <b>Mitra AI · Gemini Farmer Copilot</b>
               <span>
-                <i /> {sending ? "Thinking..." : `Online · ${aiProvider}`}
+                <i />{" "}
+                {sending ? "Analyzing farm data..." : `Online · ${aiProvider} · Voice & Vision`}
               </span>
             </div>
           </div>
@@ -1546,14 +1683,33 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
                   </div>
                 )}
                 <div>
-                  <p>{m.content}</p>
+                  <p style={{ whiteSpace: "pre-line" }}>{m.content}</p>
+                  {m.role !== "user" && (
+                    <div className="msg-actions">
+                      <button
+                        type="button"
+                        onClick={() => speakMessage(m.id || i, m.content)}
+                        title="Listen in selected language"
+                      >
+                        {speakingId === (m.id || i) ? "Stop" : "Listen"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(m.content);
+                          notify("Copied reply");
+                        }}
+                      >
+                        Copy
+                      </button>
+                      <button type="button" onClick={() => saveReplyToCalendar(m.content)}>
+                        + Calendar
+                      </button>
+                    </div>
+                  )}
                   {i === 0 && (
                     <div className="suggestions">
-                      {[
-                        "What needs attention today?",
-                        "When should I irrigate?",
-                        "Check market prices",
-                      ].map((s) => (
+                      {quickPrompts.map((s) => (
                         <button key={s} onClick={() => send(s)}>
                           {s}
                         </button>
@@ -1563,21 +1719,77 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
                 </div>
               </div>
             ))}
+            {sending && (
+              <div className="message ai-message">
+                <div className="ai-avatar">
+                  <Icon name="spark" size={16} />
+                </div>
+                <div>
+                  <p>Mitra AI is preparing your farm advisory...</p>
+                </div>
+              </div>
+            )}
+            <div ref={endRef} />
           </div>
+          {attachedImage && (
+            <div className="chat-attachment-chip">
+              <span>📷 {attachedImage.name}</span>
+              <button type="button" onClick={() => setAttachedImage(null)}>
+                Remove
+              </button>
+            </div>
+          )}
           <div className="chat-input">
-            <button type="button" onClick={newConv}>
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0] || null;
+                if (f) setAttachedImage(f);
+                e.target.value = "";
+              }}
+            />
+            <button type="button" onClick={newConv} title="New chat">
               <Icon name="plus" />
             </button>
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && send()}
-              placeholder="Ask Mitra anything about your farm..."
+              placeholder={`Ask Mitra in ${language} — or attach a leaf photo...`}
             />
-            <button type="button" onClick={() => send("What needs attention today?")}>
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              title={listening ? "Listening..." : "Speak your question"}
+              className={listening ? "mic-active" : ""}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="23" />
+                <line x1="8" y1="23" x2="16" y2="23" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              title="Attach crop / pest / soil photo"
+            >
               <Icon name="scan" />
             </button>
-            <button type="button" className="send" onClick={() => send()}>
+            <button type="button" className="send" onClick={() => send()} disabled={sending}>
               <Icon name="arrow" />
             </button>
           </div>

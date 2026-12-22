@@ -622,6 +622,70 @@ export function MarketingPage({ page, go }: { page: PageId; go: (p: PageId) => v
   );
 }
 
+function PasswordInput({
+  value,
+  onChange,
+  placeholder = "At least 8 characters",
+  required = true,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  placeholder?: string;
+  required?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="password-input-wrap">
+      <input
+        type={visible ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        required={required}
+      />
+      <button
+        type="button"
+        className="password-toggle-btn"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        title={visible ? "Hide password" : "Show password"}
+      >
+        {visible ? (
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94" />
+            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19" />
+            <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+            <line x1="1" y1="1" x2="23" y2="23" />
+          </svg>
+        ) : (
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
+}
+
 export function AuthPage({
   page,
   go,
@@ -638,11 +702,19 @@ export function AuthPage({
   const [country, setCountry] = useState("India");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // Forgot / Reset password state
+  const [forgotMode, setForgotMode] = useState<"none" | "verify" | "reset">("none");
+  const [resetToken, setResetToken] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setNotice("");
     setSubmitting(true);
     try {
       const res = register
@@ -653,6 +725,53 @@ export function AuthPage({
       go(register || !res.user.onboarding_completed ? "onboarding" : "dashboard");
     } catch (err: any) {
       setError(err.message || "Authentication failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    setSubmitting(true);
+    try {
+      const res = await api.forgotPassword(email, phone);
+      if (res.reset_token) {
+        setResetToken(res.reset_token);
+      }
+      setNotice(res.message);
+      setForgotMode("reset");
+    } catch (err: any) {
+      setError(err.message || "Unable to verify account");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    if (newPassword.length < 8) {
+      setError("Password must be at least 8 characters");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("Passwords do not match");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.resetPassword(resetToken, newPassword);
+      setForgotMode("none");
+      setResetToken("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPassword("");
+      setNotice(res.message);
+    } catch (err: any) {
+      setError(err.message || "Unable to reset password");
     } finally {
       setSubmitting(false);
     }
@@ -679,86 +798,189 @@ export function AuthPage({
         <div className="mobile-auth-logo">
           <Logo />
         </div>
-        <span className="eyebrow">{register ? "JOIN THE ECOSYSTEM" : "WELCOME BACK"}</span>
-        <h1>{pageInfo[page].title}</h1>
-        <p>{pageInfo[page].subtitle}</p>
-        {error && <div className="rm-banner error">{error}</div>}
-        <form onSubmit={handleSubmit}>
-          {register && (
-            <label className="field">
-              <span>Full name</span>
-              <input
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Your full name"
-                required
-              />
-            </label>
-          )}
-          <label className="field">
-            <span>Email address</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              required
-            />
-          </label>
-          {register && (
-            <>
+        {forgotMode !== "none" && !register ? (
+          <>
+            <span className="eyebrow">ACCOUNT RECOVERY</span>
+            <h1>{forgotMode === "verify" ? "Forgot password?" : "Set a new password"}</h1>
+            <p>
+              {forgotMode === "verify"
+                ? "Enter your account email and registered phone number to reset your password."
+                : "Create a strong password with at least 8 characters."}
+            </p>
+            {error && <div className="rm-banner error">{error}</div>}
+            {notice && <div className="rm-banner success">{notice}</div>}
+            {forgotMode === "verify" ? (
+              <form onSubmit={handleForgotSubmit}>
+                <label className="field">
+                  <span>Email address</span>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Registered phone number</span>
+                  <input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="Phone linked to your account"
+                  />
+                </label>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? "Verifying..." : "Verify & continue"}
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={handleResetSubmit}>
+                <label className="field">
+                  <span>Reset code</span>
+                  <input
+                    value={resetToken}
+                    onChange={(e) => setResetToken(e.target.value)}
+                    placeholder="Paste reset code"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>New password</span>
+                  <PasswordInput
+                    value={newPassword}
+                    onChange={setNewPassword}
+                    placeholder="At least 8 characters"
+                  />
+                </label>
+                <label className="field">
+                  <span>Confirm new password</span>
+                  <PasswordInput
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    placeholder="Re-enter new password"
+                  />
+                </label>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? "Updating..." : "Reset password"}
+                </Button>
+              </form>
+            )}
+            <p className="switch-auth">
+              Remembered your password?{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode("none");
+                  setError("");
+                  setNotice("");
+                }}
+              >
+                Back to log in
+              </button>
+            </p>
+          </>
+        ) : (
+          <>
+            <span className="eyebrow">{register ? "JOIN THE ECOSYSTEM" : "WELCOME BACK"}</span>
+            <h1>{pageInfo[page].title}</h1>
+            <p>{pageInfo[page].subtitle}</p>
+            {error && <div className="rm-banner error">{error}</div>}
+            {notice && <div className="rm-banner success">{notice}</div>}
+            <form onSubmit={handleSubmit}>
+              {register && (
+                <label className="field">
+                  <span>Full name</span>
+                  <input
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Your full name"
+                    required
+                  />
+                </label>
+              )}
               <label className="field">
-                <span>Phone number</span>
+                <span>Email address</span>
                 <input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="Optional phone number"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  required
                 />
               </label>
+              {register && (
+                <>
+                  <label className="field">
+                    <span>Phone number</span>
+                    <input
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="Optional phone number"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Country</span>
+                    <select value={country} onChange={(e) => setCountry(e.target.value)}>
+                      <option value="India">India</option>
+                      <option value="Kenya">Kenya</option>
+                      <option value="Brazil">Brazil</option>
+                      <option value="United States">United States</option>
+                      <option value="Nigeria">Nigeria</option>
+                      <option value="Indonesia">Indonesia</option>
+                    </select>
+                  </label>
+                </>
+              )}
               <label className="field">
-                <span>Country</span>
-                <select value={country} onChange={(e) => setCountry(e.target.value)}>
-                  <option value="India">India</option>
-                  <option value="Kenya">Kenya</option>
-                  <option value="Brazil">Brazil</option>
-                  <option value="United States">United States</option>
-                  <option value="Nigeria">Nigeria</option>
-                  <option value="Indonesia">Indonesia</option>
-                </select>
+                <span>Password</span>
+                <PasswordInput
+                  value={password}
+                  onChange={setPassword}
+                  placeholder="At least 8 characters"
+                />
               </label>
-            </>
-          )}
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-              required
-            />
-          </label>
-          {!register && (
-            <div className="form-options">
-              <label>
-                <input type="checkbox" defaultChecked /> Remember me
-              </label>
-            </div>
-          )}
-          <Button type="submit" disabled={submitting}>
-            {submitting
-              ? "Please wait..."
-              : register
-                ? "Create free account"
-                : "Sign in to your farm"}
-          </Button>
-        </form>
-        <p className="switch-auth">
-          {register ? "Already have an account?" : "New to Rythu Mitra?"}{" "}
-          <button type="button" onClick={() => go(register ? "login" : "register")}>
-            {register ? "Log in" : "Create account"}
-          </button>
-        </p>
+              {!register && (
+                <div className="form-options">
+                  <label>
+                    <input type="checkbox" defaultChecked /> Remember me
+                  </label>
+                  <button
+                    type="button"
+                    className="forgot-link-btn"
+                    onClick={() => {
+                      setForgotMode("verify");
+                      setError("");
+                      setNotice("");
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
+              <Button type="submit" disabled={submitting}>
+                {submitting
+                  ? "Please wait..."
+                  : register
+                    ? "Create free account"
+                    : "Sign in to your farm"}
+              </Button>
+            </form>
+            <p className="switch-auth">
+              {register ? "Already have an account?" : "New to Rythu Mitra?"}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode("none");
+                  setError("");
+                  setNotice("");
+                  go(register ? "login" : "register");
+                }}
+              >
+                {register ? "Log in" : "Create account"}
+              </button>
+            </p>
+          </>
+        )}
       </div>
     </div>
   );
