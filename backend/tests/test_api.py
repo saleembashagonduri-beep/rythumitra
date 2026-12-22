@@ -597,3 +597,103 @@ def test_live_apis_weather_soil_fx_and_endpoints(client, monkeypatch):
             os.environ.pop("DISABLE_LIVE_APIS", None)
         else:
             os.environ["DISABLE_LIVE_APIS"] = prev_flag
+
+
+def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
+    import json
+    import gemini_ai
+
+    calls = []
+
+    class DummyResponse:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class DummyGeminiClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, params=None, json=None):
+            calls.append((url, json))
+            if "gemini-2.5-flash" in url:
+                return DummyResponse(404, {"error": {"message": "not found"}})
+            user_parts = (json.get("contents") or [{}])[-1].get("parts") or []
+            if any("inline_data" in p for p in user_parts):
+                diag = {
+                    "disease_name": "Bacterial leaf streak",
+                    "disease_category": "Bacterial disease",
+                    "severity": "Moderate",
+                    "confidence_pct": 96,
+                    "status_summary": "Treat affected paddy rows promptly.",
+                    "symptoms": "Narrow water-soaked streaks on upper leaves.",
+                    "treatment": "Spray copper oxychloride + streptocycline per label.",
+                    "prevention": "Avoid overhead irrigation and use certified seed.",
+                }
+                return DummyResponse(
+                    200,
+                    {"candidates": [{"content": {"parts": [{"text": __import__("json").dumps(diag)}]}}]},
+                )
+            text_blob = " ".join(str(p.get("text") or "") for p in user_parts)
+            if "agronomic recommendation" in text_blob:
+                reply = "Maintain moist furrow irrigation and split top-dress potash for East Field."
+            else:
+                reply = "ఈ సాయంత్రం 5:30 నుండి 7:00 గంటల మధ్య నీరు పెట్టండి; తేమ 16% వద్ద ఉంది."
+            return DummyResponse(200, {"candidates": [{"content": {"parts": [{"text": reply}]}}]})
+
+    monkeypatch.setattr(gemini_ai.httpx, "AsyncClient", DummyGeminiClient)
+    monkeypatch.setenv("DISABLE_LIVE_APIS", "0")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-placeholder-key")
+
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+
+    convs = client.get("/api/v1/assistant/conversations", headers=headers)
+    assert convs.status_code == 200
+    assert convs.json()["ai_provider"] == "Gemini AI"
+    conv_id = convs.json()["conversations"][0]["id"]
+
+    chat = client.post(
+        f"/api/v1/assistant/conversations/{conv_id}/messages",
+        headers=headers,
+        json={"content": "Should I irrigate today?", "language": "తెలుగు"},
+    )
+    assert chat.status_code == 200
+    assert chat.json()["ai_provider"] == "Gemini (gemini-2.0-flash)"
+    assert "5:30" in chat.json()["conversation"]["messages"][-1]["content"]
+
+    scan = client.post(
+        "/api/v1/disease/analyze",
+        headers=headers,
+        data={"crop_type": "Rice"},
+        files={"image": ("paddy-streak.jpg", b"fake-jpeg-image", "image/jpeg")},
+    )
+    assert scan.status_code == 201
+    assert scan.json()["ai_provider"] == "Gemini Vision (gemini-2.0-flash)"
+    assert scan.json()["scan"]["disease_name"] == "Bacterial leaf streak"
+    assert scan.json()["scan"]["confidence_pct"] == 96
+
+    soil = client.post(
+        "/api/v1/soil/samples",
+        headers=headers,
+        json={
+            "field_name": "East Field",
+            "soil_type": "Loamy soil",
+            "ph_level": 6.7,
+            "nitrogen_mg_kg": 60,
+            "phosphorus_mg_kg": 48,
+            "potassium_mg_kg": 44,
+            "moisture_pct": 38,
+        },
+    )
+    assert soil.status_code == 201
+    assert "potash" in soil.json()["sample"]["insight"]
+    assert len(calls) >= 3
