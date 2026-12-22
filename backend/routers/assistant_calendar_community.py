@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -17,6 +19,7 @@ from models import (
     CommunityPost,
     ContactMessage,
     Crop,
+    DiseaseScan,
     GovernmentScheme,
     KnowledgeArticle,
     MarketPrice,
@@ -105,6 +108,109 @@ async def create_conversation(
     }
 
 
+async def _run_farmer_chat_turn(
+    conv: AiConversation,
+    prompt_text: str,
+    reply_lang: str,
+    current_user: User,
+    db: AsyncSession,
+    image_bytes: Optional[bytes] = None,
+    mime_type: str = "image/jpeg",
+    image_label: str = "",
+) -> dict:
+    prior_messages = list(conv.messages or [])
+    display_content = f"📷 [{image_label}] {prompt_text}".strip() if image_label else prompt_text
+    user_msg = AiMessage(conversation_id=conv.id, role="user", content=display_content)
+    db.add(user_msg)
+
+    # Gather full farmer context for grounded advisory
+    crops = (await db.execute(select(Crop).where(Crop.user_id == current_user.id))).scalars().all()
+    weather = (await db.execute(select(WeatherSnapshot).limit(1))).scalar_one_or_none()
+    soil = (
+        await db.execute(
+            select(SoilSample)
+            .where(SoilSample.user_id == current_user.id)
+            .order_by(SoilSample.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    markets = (await db.execute(select(MarketPrice))).scalars().all()
+    activities = (
+        await db.execute(
+            select(CalendarActivity)
+            .where(CalendarActivity.user_id == current_user.id)
+            .order_by(CalendarActivity.id.desc())
+            .limit(5)
+        )
+    ).scalars().all()
+    schemes = (await db.execute(select(GovernmentScheme).limit(4))).scalars().all()
+    scans = (
+        await db.execute(
+            select(DiseaseScan)
+            .where(DiseaseScan.user_id == current_user.id)
+            .order_by(DiseaseScan.id.desc())
+            .limit(3)
+        )
+    ).scalars().all()
+
+    loc = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
+    live_wx = await fetch_live_weather(loc)
+    gem = await generate_gemini_chat_reply(
+        prompt=prompt_text,
+        user_name=current_user.full_name,
+        district=current_user.district or "",
+        country=current_user.country or "",
+        language=reply_lang,
+        crops=crops,
+        live_weather=live_wx,
+        fallback_weather=weather,
+        soil=soil,
+        markets=markets,
+        history=prior_messages,
+        activities=activities,
+        schemes=schemes,
+        scans=scans,
+        image_bytes=image_bytes,
+        mime_type=mime_type,
+    )
+    if gem:
+        reply_text, model_name = gem
+        ai_provider = f"Gemini ({model_name})"
+    else:
+        reply_text = generate_mitra_reply(
+            prompt_text,
+            current_user.full_name,
+            crops,
+            weather,
+            soil,
+            markets,
+        )
+        if image_label:
+            reply_text = (
+                f"Photo received ({image_label}). Set GEMINI_API_KEY in Vercel to enable live Gemini Vision "
+                f"diagnosis in chat. Meanwhile, here is your farm advisory:\n{reply_text}"
+            )
+        ai_provider = "Agronomy Fallback"
+
+    ai_msg = AiMessage(conversation_id=conv.id, role="assistant", content=reply_text)
+    db.add(ai_msg)
+
+    if reply_lang:
+        conv.language = reply_lang
+    if conv.title in ("New farm advisory", "Farm advisory"):
+        conv.title = (prompt_text or image_label).strip()[:42]
+
+    await db.commit()
+
+    updated = await db.execute(
+        select(AiConversation)
+        .options(selectinload(AiConversation.messages))
+        .where(AiConversation.id == conv.id)
+        .execution_options(populate_existing=True)
+    )
+    return {"conversation": serialize_conv(updated.scalar_one()), "ai_provider": ai_provider}
+
+
 @router.post("/assistant/conversations/{conv_id}/messages")
 async def send_chat_message(
     conv_id: int,
@@ -121,67 +227,70 @@ async def send_chat_message(
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    prior_messages = list(conv.messages or [])
-    user_msg = AiMessage(conversation_id=conv.id, role="user", content=payload.content.strip())
-    db.add(user_msg)
-
-    # Fetch live farm context for grounded reply
-    crops = (await db.execute(select(Crop).where(Crop.user_id == current_user.id))).scalars().all()
-    weather = (await db.execute(select(WeatherSnapshot).limit(1))).scalar_one_or_none()
-    soil = (
-        await db.execute(
-            select(SoilSample).where(SoilSample.user_id == current_user.id).order_by(SoilSample.id.desc()).limit(1)
-        )
-    ).scalar_one_or_none()
-    markets = (await db.execute(select(MarketPrice))).scalars().all()
-
-    loc = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
-    live_wx = await fetch_live_weather(loc)
     reply_lang = payload.language or conv.language or current_user.preferred_language or "English"
-    gem = await generate_gemini_chat_reply(
-        prompt=payload.content,
-        user_name=current_user.full_name,
-        district=current_user.district or "",
-        country=current_user.country or "",
-        language=reply_lang,
-        crops=crops,
-        live_weather=live_wx,
-        fallback_weather=weather,
-        soil=soil,
-        markets=markets,
-        history=prior_messages,
+    return await _run_farmer_chat_turn(
+        conv=conv,
+        prompt_text=payload.content.strip(),
+        reply_lang=reply_lang,
+        current_user=current_user,
+        db=db,
     )
-    if gem:
-        reply_text, model_name = gem
-        ai_provider = f"Gemini ({model_name})"
-    else:
-        reply_text = generate_mitra_reply(
-            payload.content,
-            current_user.full_name,
-            crops,
-            weather,
-            soil,
-            markets,
-        )
-        ai_provider = "Agronomy Fallback"
 
-    ai_msg = AiMessage(conversation_id=conv.id, role="assistant", content=reply_text)
-    db.add(ai_msg)
 
-    if payload.language:
-        conv.language = payload.language
-    if conv.title == "New farm advisory":
-        conv.title = payload.content.strip()[:42]
-
-    await db.commit()
-
-    updated = await db.execute(
+@router.post("/assistant/conversations/{conv_id}/messages/media")
+async def send_chat_media_message(
+    conv_id: int,
+    content: str = Form("Analyze this crop photo and tell me what to do."),
+    language: str = Form("English"),
+    image: Optional[UploadFile] = File(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
         select(AiConversation)
         .options(selectinload(AiConversation.messages))
-        .where(AiConversation.id == conv.id)
-        .execution_options(populate_existing=True)
+        .where(AiConversation.id == conv_id, AiConversation.user_id == current_user.id)
     )
-    return {"conversation": serialize_conv(updated.scalar_one()), "ai_provider": ai_provider}
+    conv = res.scalar_one_or_none()
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    raw: Optional[bytes] = None
+    mime_type = "image/jpeg"
+    label = ""
+    if image and image.filename:
+        raw = await image.read()
+        mime_type = image.content_type or "image/jpeg"
+        label = image.filename
+
+    reply_lang = language or conv.language or current_user.preferred_language or "English"
+    return await _run_farmer_chat_turn(
+        conv=conv,
+        prompt_text=(content or "Analyze this crop photo and tell me what to do.").strip(),
+        reply_lang=reply_lang,
+        current_user=current_user,
+        db=db,
+        image_bytes=raw,
+        mime_type=mime_type,
+        image_label=label,
+    )
+
+
+@router.delete("/assistant/conversations/{conv_id}")
+async def delete_conversation(
+    conv_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(AiConversation).where(AiConversation.id == conv_id, AiConversation.user_id == current_user.id)
+    )
+    conv = res.scalar_one_or_none()
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    await db.delete(conv)
+    await db.commit()
+    return {"deleted": True}
 
 
 # --- FARMING CALENDAR ---

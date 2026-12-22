@@ -1,4 +1,8 @@
 from datetime import datetime, timezone
+from email.message import EmailMessage
+import os
+import re
+import smtplib
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -6,14 +10,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import (
     create_access_token,
+    create_password_reset_token,
     get_current_user,
     hash_password,
     serialize_user_with_stats,
     verify_password,
+    verify_password_reset_token,
 )
 from database import get_db
 from models import AiConversation, AiMessage, CountryConfig, Farm, Notification, User
-from schemas import LoginRequest, OnboardingRequest, ProfileUpdateRequest, RegisterRequest
+from schemas import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    OnboardingRequest,
+    ProfileUpdateRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["auth-and-config"])
 
@@ -125,6 +138,98 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
 
     token = create_access_token(user)
     return {"access_token": token, "token_type": "bearer", "user": await serialize_user_with_stats(user, db)}
+
+
+def _normalize_phone(val: str) -> str:
+    digits = re.sub(r"\D+", "", val or "")
+    return digits[-10:] if len(digits) > 10 else digits
+
+
+def _send_reset_email(to_email: str, token: str) -> bool:
+    host = (os.getenv("SMTP_HOST") or "").strip()
+    if not host:
+        return False
+    port = int((os.getenv("SMTP_PORT") or "587").strip())
+    user = (os.getenv("SMTP_USER") or "").strip()
+    password = (os.getenv("SMTP_PASSWORD") or "").strip()
+    sender = (os.getenv("SMTP_FROM") or user or "no-reply@rythumitra.ag").strip()
+
+    msg = EmailMessage()
+    msg["Subject"] = "Rythu Mitra — Password Reset Code"
+    msg["From"] = sender
+    msg["To"] = to_email
+    msg.set_content(
+        f"Use the following password reset code within 15 minutes:\n\n{token}\n\n"
+        "If you did not request a password reset, you can ignore this email."
+    )
+    with smtplib.SMTP(host, port, timeout=10) as smtp:
+        smtp.starttls()
+        if user and password:
+            smtp.login(user, password)
+        smtp.send_message(msg)
+    return True
+
+
+@router.post("/auth/forgot-password")
+async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
+    email = payload.email.strip().lower()
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+
+    smtp_configured = bool((os.getenv("SMTP_HOST") or "").strip())
+    if smtp_configured:
+        if user:
+            token = create_password_reset_token(user)
+            try:
+                _send_reset_email(user.email, token)
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail="Unable to send reset email") from exc
+        return {
+            "sent": True,
+            "mode": "email",
+            "message": "If an account exists for that email, a password reset code has been sent.",
+        }
+
+    if not payload.phone.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the phone number linked to your account to verify your identity.",
+        )
+
+    if not user or not user.phone:
+        raise HTTPException(
+            status_code=400,
+            detail="We could not verify that email and phone number combination.",
+        )
+
+    if _normalize_phone(user.phone) != _normalize_phone(payload.phone):
+        raise HTTPException(
+            status_code=400,
+            detail="We could not verify that email and phone number combination.",
+        )
+
+    return {
+        "verified": True,
+        "mode": "direct",
+        "reset_token": create_password_reset_token(user),
+        "message": "Identity verified. Enter your new password below.",
+    }
+
+
+@router.post("/auth/reset-password")
+async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
+    if len(payload.new_password or "") < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+
+    user_id = verify_password_reset_token(payload.reset_token)
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="Account not found")
+
+    user.password_hash = hash_password(payload.new_password)
+    await db.commit()
+    return {"reset": True, "message": "Password updated successfully. You can now sign in."}
 
 
 @router.get("/auth/me")
