@@ -59,10 +59,14 @@ function Sidebar({
         </button>
       </div>
       <button className="user-mini" onClick={() => go("profile")}>
-        <span>{user?.initials || "AR"}</span>
+        <span>{user?.initials || "?"}</span>
         <div>
-          <b>{user?.full_name || "Arjun Reddy"}</b>
-          <small>{admin ? "Administrator" : user?.primary_farm_name || "Green Valley Farm"}</small>
+          <b>{user?.full_name || "Account"}</b>
+          <small>
+            {admin
+              ? "Administrator"
+              : user?.primary_farm_name || user?.district || user?.country || "No farm configured"}
+          </small>
         </div>
         <i>•••</i>
       </button>
@@ -95,20 +99,21 @@ function PageBody({
       <GenericModule
         page={page}
         go={go}
+        user={user}
         onSelectCrop={onSelectCrop}
         notify={notify}
         onNotificationsChanged={onNotificationsChanged}
       />
     );
   }
-  if (page === "weather") return <WeatherPage notify={notify} />;
+  if (page === "weather") return <WeatherPage user={user} notify={notify} />;
   if (page === "disease") return <DiseasePage notify={notify} />;
-  if (page === "markets") return <MarketsPage notify={notify} />;
+  if (page === "markets") return <MarketsPage user={user} notify={notify} />;
   if (page === "assistant") return <AssistantPage notify={notify} />;
   if (page === "soil") return <SoilPage notify={notify} />;
   if (page === "crop-details")
     return <CropDetails cropId={selectedCropId} go={go} notify={notify} />;
-  if (page === "calendar") return <CalendarPage notify={notify} />;
+  if (page === "calendar") return <CalendarPage user={user} notify={notify} />;
   if (page === "community") return <CommunityPage user={user} notify={notify} />;
   if (page === "profile")
     return <ProfilePage user={user} onUserUpdated={onUserUpdated} go={go} notify={notify} />;
@@ -133,7 +138,7 @@ function DashboardShell({
   const [navOpen, setNavOpen] = useState(false);
   const [selectedCropId, setSelectedCropId] = useState(1);
   const [searchQuery, setSearchQuery] = useState("");
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [unreadCount, setUnreadCount] = useState(0);
   const admin = ["admin", "users", "content", "analytics"].includes(page);
 
   const refreshNotifBadge = () => {
@@ -219,7 +224,7 @@ function DashboardShell({
               {unreadCount > 0 && <span />}
             </button>
             <div className="top-avatar" onClick={() => go("profile")} style={{ cursor: "pointer" }}>
-              {user?.initials || "AR"}
+              {user?.initials || "?"}
             </div>
           </div>
         </header>
