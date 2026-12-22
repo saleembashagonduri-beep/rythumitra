@@ -624,6 +624,7 @@ def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
         def __init__(self, status_code, payload):
             self.status_code = status_code
             self._payload = payload
+            self.text = ""
 
         def json(self):
             return self._payload
@@ -640,7 +641,7 @@ def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
 
         async def post(self, url, params=None, json=None):
             calls.append((url, json))
-            if "gemini-2.5-flash" in url:
+            if "gemini-2.5-flash" in url or "gemini-flash-latest" in url:
                 return DummyResponse(404, {"error": {"message": "not found"}})
             user_parts = (json.get("contents") or [{}])[-1].get("parts") or []
             if any("inline_data" in p for p in user_parts):
@@ -804,6 +805,8 @@ def test_assistant_media_photo_and_delete(client: TestClient, monkeypatch):
             return False
 
         async def post(self, url, params=None, json=None):
+            if json and "contents" in json and json["contents"]:
+                assert json["contents"][0]["role"] == "user", f"Gemini contents must start with user role, got {json['contents'][0]['role']}"
             return DummyResponse()
 
     monkeypatch.setattr(gemini_ai.httpx, "AsyncClient", DummyClient)
