@@ -16,6 +16,16 @@ class RegisterRequest(BaseModel):
     role: str = "Farmer"
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str
+    phone: str = ""
+
+
+class ResetPasswordRequest(BaseModel):
+    reset_token: str
+    new_password: str
+
+
 class OnboardingRequest(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None

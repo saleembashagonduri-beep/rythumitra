@@ -77,9 +77,14 @@ async def generate_gemini_chat_reply(
     soil: Optional[object],
     markets: list,
     history: Optional[list] = None,
+    activities: Optional[list] = None,
+    schemes: Optional[list] = None,
+    scans: Optional[list] = None,
+    image_bytes: Optional[bytes] = None,
+    mime_type: str = "image/jpeg",
 ) -> Optional[tuple[str, str]]:
     crop_lines = [
-        f"- {c.name} ({c.field_name}, {c.growth_stage}, {c.health_status}, score {c.health_score}/100, est {c.expected_yield_t_ha} t/ha)"
+        f"- {c.name} ({c.field_name}, {c.growth_stage}, {c.health_status}, score {c.health_score}/100, est {c.expected_yield_t_ha} t/ha, harvest in {c.days_to_harvest}d)"
         for c in crops[:6]
     ]
     if live_weather:
@@ -110,30 +115,67 @@ async def generate_gemini_chat_reply(
         )
         or "Standard regional rates"
     )
+    task_line = (
+        "; ".join(
+            f"{a.title} ({a.field_name}, {a.activity_date} {a.activity_time}, {a.status})"
+            for a in (activities or [])[:4]
+        )
+        or "No scheduled tasks"
+    )
+    scheme_line = (
+        ", ".join(f"{s.title} ({s.benefit_summary})" for s in (schemes or [])[:4])
+        or "No scheme records"
+    )
+    scan_line = (
+        "; ".join(
+            f"{sc.crop_type}: {sc.disease_name} ({sc.severity}, {sc.confidence_pct}%)"
+            for sc in (scans or [])[:3]
+        )
+        or "No recent disease scans"
+    )
 
     system_text = (
-        f"You are Mitra AI, an expert agronomist inside Rythu Mitra assisting {user_name} in {district}, {country}. "
-        f"Reply concisely (3-5 sentences, actionable, practical) in {language or 'English'}. "
-        "Ground recommendations strictly in the farmer's live telemetry below when relevant:\n"
+        f"You are Mitra AI, an expert agricultural advisor inside Rythu Mitra assisting {user_name} in {district or 'their region'}, {country or 'their country'}. "
+        f"Always respond strictly in {language or 'English'} using clear, farmer-friendly wording. "
+        "Structure your answer concisely with short bullet points covering: immediate action, exact timing/dosage (when applicable), and a brief yield/cost or safety tip. "
+        "If an image is attached, inspect the leaf, pest, or soil closely and explain the likely issue, organic & chemical treatment, and prevention. "
+        "Ground every answer in the farmer's live context below:\n"
         f"Weather: {wx_line}\n"
         f"Soil: {soil_line}\n"
         f"Markets: {market_line}\n"
-        "Crops:\n" + ("\n".join(crop_lines) if crop_lines else "- General mixed crops")
+        f"Upcoming Tasks: {task_line}\n"
+        f"Recent Disease Scans: {scan_line}\n"
+        f"Eligible Govt Schemes: {scheme_line}\n"
+        "Crops:\n" + ("\n".join(crop_lines) if crop_lines else "- No crops logged yet")
     )
 
     contents: list[dict[str, Any]] = []
-    for msg in (history or [])[-6:]:
+    for msg in (history or [])[-8:]:
         role = "model" if getattr(msg, "role", "user") == "assistant" else "user"
         text = (getattr(msg, "content", "") or "").strip()
         if text:
             contents.append({"role": role, "parts": [{"text": text}]})
-    if not contents or contents[-1]["role"] != "user" or contents[-1]["parts"][0]["text"] != prompt.strip():
-        contents.append({"role": "user", "parts": [{"text": prompt.strip()}]})
+
+    user_parts: list[dict[str, Any]] = []
+    if image_bytes and len(image_bytes) <= 6 * 1024 * 1024:
+        clean_mime = mime_type if mime_type.startswith("image/") else "image/jpeg"
+        user_parts.append({
+            "inline_data": {
+                "mime_type": clean_mime,
+                "data": base64.b64encode(image_bytes).decode("ascii"),
+            }
+        })
+    user_parts.append({"text": (prompt or "Please examine this photo and advise me.").strip()})
+
+    if contents and not image_bytes and contents[-1]["role"] == "user" and contents[-1]["parts"][0].get("text") == prompt.strip():
+        contents[-1] = {"role": "user", "parts": user_parts}
+    else:
+        contents.append({"role": "user", "parts": user_parts})
 
     payload = {
         "system_instruction": {"parts": [{"text": system_text}]},
         "contents": contents,
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 420},
+        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 600},
     }
     return await _call_gemini(payload)
 
