@@ -712,3 +712,123 @@ def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
     assert soil.status_code == 201
     assert "potash" in soil.json()["sample"]["insight"]
     assert len(calls) >= 3
+
+
+def test_forgot_and_reset_password_flow(client: TestClient):
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Reset Tester",
+            "email": "reset.tester@example.com",
+            "phone": "+91 91234 56789",
+            "country": "India",
+            "password": "oldpassword123",
+        },
+    )
+    assert reg.status_code == 201
+    access_token = reg.json()["access_token"]
+
+    # Missing or wrong phone must be rejected
+    bad1 = client.post("/api/v1/auth/forgot-password", json={"email": "reset.tester@example.com", "phone": ""})
+    assert bad1.status_code == 400
+    bad2 = client.post("/api/v1/auth/forgot-password", json={"email": "reset.tester@example.com", "phone": "0000000000"})
+    assert bad2.status_code == 400
+
+    # Access token must not work as password reset token
+    wrong_tok = client.post(
+        "/api/v1/auth/reset-password",
+        json={"reset_token": access_token, "new_password": "newpassword456"},
+    )
+    assert wrong_tok.status_code == 400
+
+    # Valid email + phone (normalized spacing/country code) issues reset token
+    ok_forgot = client.post(
+        "/api/v1/auth/forgot-password",
+        json={"email": "reset.tester@example.com", "phone": "9123456789"},
+    )
+    assert ok_forgot.status_code == 200
+    reset_token = ok_forgot.json()["reset_token"]
+    assert reset_token
+
+    # Password reset succeeds
+    short_pw = client.post("/api/v1/auth/reset-password", json={"reset_token": reset_token, "new_password": "short"})
+    assert short_pw.status_code == 400
+
+    ok_reset = client.post(
+        "/api/v1/auth/reset-password",
+        json={"reset_token": reset_token, "new_password": "newpassword456"},
+    )
+    assert ok_reset.status_code == 200
+
+    # Old password fails, new password succeeds
+    old_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "reset.tester@example.com", "password": "oldpassword123"},
+    )
+    assert old_login.status_code == 401
+
+    new_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "reset.tester@example.com", "password": "newpassword456"},
+    )
+    assert new_login.status_code == 200
+
+
+def test_assistant_media_photo_and_delete(client: TestClient, monkeypatch):
+    import gemini_ai
+
+    class DummyResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": "- Apply neem oil spray in the evening.\n- Monitor leaves in 3 days."}
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, params=None, json=None):
+            return DummyResponse()
+
+    monkeypatch.setattr(gemini_ai.httpx, "AsyncClient", DummyClient)
+    monkeypatch.setenv("DISABLE_LIVE_APIS", "0")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-placeholder-key")
+
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+    conv = client.post(
+        "/api/v1/assistant/conversations",
+        headers=headers,
+        json={"title": "Pest check", "language": "English"},
+    )
+    assert conv.status_code == 201
+    conv_id = conv.json()["conversation"]["id"]
+
+    media = client.post(
+        f"/api/v1/assistant/conversations/{conv_id}/messages/media",
+        headers=headers,
+        data={"content": "What pest is on this leaf?", "language": "English"},
+        files={"image": ("cotton-pest.jpg", b"fake-jpeg-bytes", "image/jpeg")},
+    )
+    assert media.status_code == 200
+    assert "Gemini" in media.json()["ai_provider"]
+    assert "neem oil" in media.json()["conversation"]["messages"][-1]["content"]
+
+    deleted = client.delete(f"/api/v1/assistant/conversations/{conv_id}", headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
