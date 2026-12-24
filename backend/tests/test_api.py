@@ -835,3 +835,36 @@ def test_assistant_media_photo_and_delete(client: TestClient, monkeypatch):
     deleted = client.delete(f"/api/v1/assistant/conversations/{conv_id}", headers=headers)
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
+
+
+def test_disease_detection_full_api(client: TestClient):
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+
+    cat = client.get("/api/v1/disease/catalog")
+    assert cat.status_code == 200
+    assert len(cat.json()["crops"]) >= 5
+
+    created = client.post(
+        "/api/v1/disease/analyze",
+        headers=headers,
+        data={"crop_type": "Wheat", "language": "English", "notes": "Yellow stripes on leaves"},
+        files={"image": ("wheat-stripe.jpg", b"fake-image-bytes", "image/jpeg")},
+    )
+    assert created.status_code == 201
+    scan_id = created.json()["scan"]["id"]
+
+    listed = client.get("/api/v1/disease/scans?crop_type=Wheat", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()["stats"]["total_scans"] >= 1
+    assert any(s["id"] == scan_id for s in listed.json()["scans"])
+
+    single = client.get(f"/api/v1/disease/scans/{scan_id}", headers=headers)
+    assert single.status_code == 200
+    assert single.json()["scan"]["crop_type"] == "Wheat"
+
+    removed = client.delete(f"/api/v1/disease/scans/{scan_id}", headers=headers)
+    assert removed.status_code == 200
+    assert removed.json()["deleted"] is True
+
+    missing = client.get(f"/api/v1/disease/scans/{scan_id}", headers=headers)
+    assert missing.status_code == 404
