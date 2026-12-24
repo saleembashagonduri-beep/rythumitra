@@ -336,11 +336,41 @@ export const api = {
     }),
 
   // Disease & Soil
-  diseaseScans: () =>
-    request<{ scans: DiseaseScanItem[]; ai_provider?: string }>("/api/v1/disease/scans"),
-  analyzeDisease: (cropType: string, file?: File | null) => {
+  diseaseCatalog: () =>
+    request<{
+      crops: Array<{
+        crop_type: string;
+        disease_name: string;
+        symptoms: string;
+        prevention: string;
+      }>;
+      ai_provider?: string;
+    }>("/api/v1/disease/catalog"),
+  diseaseScans: (cropType = "", severity = "") =>
+    request<{
+      scans: DiseaseScanItem[];
+      stats?: {
+        total_scans: number;
+        healthy_count: number;
+        attention_count: number;
+        high_risk_count: number;
+        avg_confidence_pct: number;
+      };
+      ai_provider?: string;
+    }>(
+      `/api/v1/disease/scans?crop_type=${encodeURIComponent(cropType)}&severity=${encodeURIComponent(severity)}`,
+    ),
+  getDiseaseScan: (scanId: number) =>
+    request<{ scan: DiseaseScanItem; ai_provider?: string }>(`/api/v1/disease/scans/${scanId}`),
+  deleteDiseaseScan: (scanId: number) =>
+    request<{ deleted: boolean; id: number }>(`/api/v1/disease/scans/${scanId}`, {
+      method: "DELETE",
+    }),
+  analyzeDisease: (cropType: string, file?: File | null, language = "English", notes = "") => {
     const fd = new FormData();
     fd.append("crop_type", cropType);
+    fd.append("language", language);
+    if (notes.trim()) fd.append("notes", notes.trim());
     if (file) fd.append("image", file);
     return request<{ scan: DiseaseScanItem; ai_provider?: string }>("/api/v1/disease/analyze", {
       method: "POST",
