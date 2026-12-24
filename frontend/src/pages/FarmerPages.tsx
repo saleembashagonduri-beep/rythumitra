@@ -1003,30 +1003,42 @@ export function WeatherPage({
 
 export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
   const [cropType, setCropType] = useState("Cotton");
+  const [language, setLanguage] = useState("English");
+  const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<DiseaseScanItem | null>(null);
   const [scans, setScans] = useState<DiseaseScanItem[]>([]);
+  const [stats, setStats] = useState({
+    total_scans: 0,
+    healthy_count: 0,
+    attention_count: 0,
+    avg_confidence_pct: 0,
+  });
   const [aiProvider, setAiProvider] = useState<string>("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
+  const loadScans = () =>
     api
       .diseaseScans()
       .then((r) => {
         setScans(r.scans);
+        if (r.stats) setStats(r.stats);
         if (r.ai_provider) setAiProvider(r.ai_provider);
       })
       .catch(() => {});
+
+  useEffect(() => {
+    loadScans();
   }, []);
 
   const runAnalysis = async (pickedFile?: File | null) => {
     setLoading(true);
     try {
-      const res = await api.analyzeDisease(cropType, pickedFile ?? file);
+      const res = await api.analyzeDisease(cropType, pickedFile ?? file, language, notes);
       setResult(res.scan);
-      setScans((prev) => [res.scan, ...prev]);
+      loadScans();
       if (res.ai_provider) setAiProvider(res.ai_provider);
       notify(`Scan complete: ${res.scan.disease_name}`);
     } catch (err) {
@@ -1036,16 +1048,71 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
     }
   };
 
+  const deleteScan = async (scanId: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await api.deleteDiseaseScan(scanId);
+      if (result?.id === scanId) setResult(null);
+      notify("Scan report deleted");
+      loadScans();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not delete report");
+    }
+  };
+
+  const scheduleTreatment = async () => {
+    if (!result) return;
+    try {
+      await api.createActivity({
+        title: `Treat ${result.crop_type}: ${result.disease_name}`.slice(0, 56),
+        category: "scan-event",
+        field_name: result.crop_type,
+        activity_date: new Date().toISOString().slice(0, 10),
+        activity_time: "5:30 PM",
+        notes: result.treatment,
+      });
+      notify("Treatment scheduled on your farming calendar");
+    } catch {
+      notify("Could not schedule treatment");
+    }
+  };
+
   return (
     <>
       <PageHeader
         page="disease"
         action={
           <Button variant="secondary" onClick={() => setHistoryOpen(true)}>
-            View previous reports ({scans.length})
+            View previous reports ({stats.total_scans || scans.length})
           </Button>
         }
       />
+      <div className="metrics-grid" style={{ marginBottom: 16 }}>
+        <MetricCard
+          icon="scan"
+          label="Total scans"
+          value={String(stats.total_scans)}
+          note={aiProvider || "Vision ready"}
+        />
+        <MetricCard
+          icon="check"
+          label="Healthy"
+          value={String(stats.healthy_count)}
+          note="No pathogen detected"
+        />
+        <MetricCard
+          icon="bell"
+          label="Needs attention"
+          value={String(stats.attention_count)}
+          note="Review treatment plan"
+        />
+        <MetricCard
+          icon="chart"
+          label="Avg confidence"
+          value={stats.total_scans ? `${stats.avg_confidence_pct}%` : "—"}
+          note="Across scan history"
+        />
+      </div>
       <div className="disease-layout">
         <section className="panel scan-panel">
           <div className="scan-head">
@@ -1092,6 +1159,14 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
               </>
             )}
           </div>
+          <label className="field" style={{ marginTop: 12 }}>
+            <span>Optional symptom notes</span>
+            <input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Yellow spots spreading after rain..."
+            />
+          </label>
           <div className="scan-actions">
             <label className="field">
               <span>Crop type</span>
@@ -1101,6 +1176,15 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
                 <option value="Maize">Maize</option>
                 <option value="Wheat">Wheat</option>
                 <option value="Vegetables">Vegetables</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Language</span>
+              <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+                <option value="English">English</option>
+                <option value="తెలుగు">తెలుగు</option>
+                <option value="हिन्दी">हिन्दी</option>
+                <option value="Kiswahili">Kiswahili</option>
               </select>
             </label>
             <Button onClick={() => runAnalysis()} icon="spark" disabled={loading}>
@@ -1145,6 +1229,11 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
                   <p>{b}</p>
                 </div>
               ))}
+              <div style={{ marginTop: 14, display: "flex", gap: 8 }}>
+                <Button variant="secondary" onClick={scheduleTreatment} icon="calendar">
+                  Schedule treatment
+                </Button>
+              </div>
             </>
           ) : (
             <div className="empty-result">
@@ -1174,14 +1263,21 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
               <div className="list-visual">
                 <Icon name="scan" size={24} />
               </div>
-              <div>
+              <div style={{ flex: 1 }}>
                 <h3>{s.disease_name}</h3>
                 <p>
                   {s.crop_type} · {s.image_filename} · {s.confidence_pct}% confidence
                 </p>
               </div>
               <span className="status-pill">{s.severity}</span>
-              <Icon name="arrow" />
+              <button
+                type="button"
+                className="chat-del-btn"
+                title="Delete report"
+                onClick={(e) => deleteScan(s.id, e)}
+              >
+                ×
+              </button>
             </article>
           ))}
         </div>
