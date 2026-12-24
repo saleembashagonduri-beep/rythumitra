@@ -210,12 +210,15 @@ async def analyze_crop_disease_gemini(
     image_bytes: Optional[bytes] = None,
     mime_type: str = "image/jpeg",
     filename: str = "",
+    language: str = "English",
+    notes: str = "",
+    weather_context: Optional[dict] = None,
 ) -> Optional[tuple[dict[str, Any], str]]:
     if not gemini_configured():
         return None
 
     parts: list[dict[str, Any]] = []
-    if image_bytes and len(image_bytes) <= 6 * 1024 * 1024:
+    if image_bytes and len(image_bytes) <= 8 * 1024 * 1024:
         clean_mime = mime_type if mime_type.startswith("image/") else "image/jpeg"
         parts.append({
             "inline_data": {
@@ -224,12 +227,26 @@ async def analyze_crop_disease_gemini(
             }
         })
 
+    wx_note = ""
+    if weather_context:
+        wx_note = (
+            f" Local weather: {weather_context.get('temp_c')}C, "
+            f"humidity {weather_context.get('humidity_pct')}%, "
+            f"rain chance {weather_context.get('rain_chance_pct')}%, "
+            f"condition {weather_context.get('condition')}."
+        )
+    farmer_note = f" Farmer observation: {notes.strip()}." if (notes or "").strip() else ""
+
     instruction = (
-        f"Analyze the {'attached crop photo' if image_bytes else 'crop request'} for {crop_type} (filename: {filename}). "
+        f"You are an expert plant pathologist. Analyze the {'attached crop photo' if image_bytes else 'crop request'} "
+        f"for {crop_type} (filename: {filename}).{wx_note}{farmer_note} "
+        f"Write every JSON string value in {language or 'English'} (except severity which must be one of "
+        "'Healthy', 'Low', 'Moderate', or 'High'). "
         "Return ONLY valid JSON with exact keys: "
         "disease_name (string), disease_category (string), severity ('Healthy' | 'Low' | 'Moderate' | 'High'), "
-        "confidence_pct (integer 60-99), status_summary (one concise sentence), "
-        "symptoms (concise string), treatment (specific actionable chemical/organic guidance), prevention (concise string)."
+        "confidence_pct (integer 55-99), status_summary (one concise sentence), "
+        "symptoms (concise string), treatment (specific organic & chemical guidance with safe timing), "
+        "prevention (concise string)."
     )
     parts.append({"text": instruction})
 
@@ -237,7 +254,7 @@ async def analyze_crop_disease_gemini(
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
             "temperature": 0.2,
-            "maxOutputTokens": 450,
+            "maxOutputTokens": 1200,
             "responseMimeType": "application/json",
         },
     }
