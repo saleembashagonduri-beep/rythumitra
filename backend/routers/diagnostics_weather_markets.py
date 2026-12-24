@@ -3,11 +3,11 @@ import os
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agronomy import analyze_crop_disease, score_soil_sample
+from agronomy import DISEASE_PROFILES, analyze_crop_disease, score_soil_sample
 from auth import get_current_user
 from database import BASE_DIR, get_db
 from gemini_ai import analyze_crop_disease_gemini, gemini_configured, generate_gemini_soil_insight
@@ -66,38 +66,114 @@ def serialize_soil(s: SoilSample) -> dict:
     }
 
 
+@router.get("/disease/catalog")
+async def get_disease_catalog():
+    return {
+        "crops": [
+            {
+                "crop_type": key.title(),
+                **profile,
+            }
+            for key, profile in DISEASE_PROFILES.items()
+        ],
+        "ai_provider": "Gemini Vision" if gemini_configured() else "Agronomy Profile",
+    }
+
+
 @router.get("/disease/scans")
 async def list_disease_scans(
+    crop_type: str = "",
+    severity: str = "",
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(
+    stmt = (
         select(DiseaseScan)
         .where(DiseaseScan.user_id == current_user.id)
         .order_by(DiseaseScan.id.desc())
     )
+    res = await db.execute(stmt)
+    all_scans = res.scalars().all()
+
+    scans = all_scans
+    if crop_type and crop_type.lower() != "all":
+        scans = [s for s in scans if (s.crop_type or "").lower() == crop_type.lower()]
+    if severity and severity.lower() != "all":
+        scans = [s for s in scans if (s.severity or "").lower() == severity.lower()]
+
+    total = len(all_scans)
+    healthy = sum(1 for s in all_scans if (s.severity or "").lower() == "healthy")
+    high_risk = sum(1 for s in all_scans if (s.severity or "").lower() == "high")
+    avg_conf = round(sum(int(s.confidence_pct or 0) for s in all_scans) / total) if total else 0
+
     return {
-        "scans": [serialize_scan(s) for s in res.scalars().all()],
+        "scans": [serialize_scan(s) for s in scans],
+        "stats": {
+            "total_scans": total,
+            "healthy_count": healthy,
+            "attention_count": total - healthy,
+            "high_risk_count": high_risk,
+            "avg_confidence_pct": avg_conf,
+        },
         "ai_provider": "Gemini Vision" if gemini_configured() else "Agronomy Profile",
     }
+
+
+@router.get("/disease/scans/{scan_id}")
+async def get_disease_scan(
+    scan_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(DiseaseScan).where(DiseaseScan.id == scan_id, DiseaseScan.user_id == current_user.id)
+    )
+    scan = res.scalar_one_or_none()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Disease scan not found")
+    return {
+        "scan": serialize_scan(scan),
+        "ai_provider": "Gemini Vision" if gemini_configured() else "Agronomy Profile",
+    }
+
+
+@router.delete("/disease/scans/{scan_id}")
+async def delete_disease_scan(
+    scan_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(
+        select(DiseaseScan).where(DiseaseScan.id == scan_id, DiseaseScan.user_id == current_user.id)
+    )
+    scan = res.scalar_one_or_none()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Disease scan not found")
+    await db.delete(scan)
+    await db.commit()
+    return {"deleted": True, "id": scan_id}
 
 
 @router.post("/disease/analyze", status_code=status.HTTP_201_CREATED)
 async def analyze_disease(
     crop_type: str = Form("Cotton"),
     crop_id: Optional[int] = Form(None),
+    language: str = Form("English"),
+    notes: str = Form(""),
     image: Optional[UploadFile] = File(None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     filename = f"{crop_type.lower()}-leaf-scan.jpg"
     file_url = ""
-    size_label = "2.4 MB"
+    size_label = "No photo"
     raw: Optional[bytes] = None
     mime_type = "image/jpeg"
 
     if image and image.filename:
         raw = await image.read()
+        if len(raw) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Image must be 10 MB or smaller")
         mime_type = image.content_type or "image/jpeg"
         ext = Path(image.filename).suffix or ".jpg"
         saved_name = f"scan_{uuid.uuid4().hex[:10]}{ext}"
@@ -107,7 +183,18 @@ async def analyze_disease(
         kb = max(1, round(len(raw) / 1024))
         size_label = f"{kb / 1024:.1f} MB" if kb >= 1024 else f"{kb} KB"
 
-    gem = await analyze_crop_disease_gemini(crop_type, raw, mime_type, filename)
+    loc = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
+    live_wx = await fetch_live_weather(loc)
+    reply_lang = language or current_user.preferred_language or "English"
+    gem = await analyze_crop_disease_gemini(
+        crop_type=crop_type,
+        image_bytes=raw,
+        mime_type=mime_type,
+        filename=filename,
+        language=reply_lang,
+        notes=notes,
+        weather_context=live_wx,
+    )
     if gem:
         diagnosis, model_name = gem
         ai_provider = f"Gemini Vision ({model_name})"
