@@ -224,13 +224,33 @@ export interface LiveSoilTelemetry {
 export interface MarketPriceItem {
   id: number;
   crop_name: string;
+  category?: string;
+  variety?: string;
+  grade?: string;
+  state?: string;
+  district?: string;
   market_name: string;
-  distance_km: number;
+  distance_km?: number | null;
+  min_price?: number;
+  min_price_display?: string;
+  max_price?: number;
+  max_price_display?: string;
   price: number;
   price_display: string;
+  msp?: number | null;
+  msp_display?: string | null;
+  above_msp?: boolean | null;
   change_pct: number;
   change_display: string;
   trend_series: number[];
+  arrival_date?: string;
+  unit?: string;
+}
+
+export interface IndiaMarketLocations {
+  states: string[];
+  districts_by_state: Record<string, { district: string; market_name: string }[]>;
+  categories: string[];
 }
 
 export interface ConversationItem {
@@ -398,9 +418,17 @@ export const api = {
     request<{ locations: string[]; weather: WeatherData }>(
       `/api/v1/weather?location=${encodeURIComponent(location)}`,
     ),
-  markets: (country = "India", currency = "INR") =>
+  marketLocations: () => request<IndiaMarketLocations>("/api/v1/markets/locations"),
+  markets: (
+    country = "India",
+    currency = "INR",
+    state = "",
+    district = "",
+    category = "",
+    q = "",
+  ) =>
     request<any>(
-      `/api/v1/markets?country=${encodeURIComponent(country)}&currency=${encodeURIComponent(currency)}`,
+      `/api/v1/markets?country=${encodeURIComponent(country)}&currency=${encodeURIComponent(currency)}&state=${encodeURIComponent(state)}&district=${encodeURIComponent(district)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(q)}`,
     ),
   createPriceAlert: (payload: Record<string, unknown>) =>
     request<any>("/api/v1/markets/alerts", { method: "POST", body: JSON.stringify(payload) }),
