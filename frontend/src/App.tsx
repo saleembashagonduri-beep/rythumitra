@@ -386,7 +386,12 @@ export default function App() {
         />
       ) : (
         <div className="site">
-          <PublicHeader page={page} go={go} />
+          <PublicHeader
+            page={page}
+            go={go}
+            appLanguage={appLanguage}
+            onLanguageChange={changeAppLanguage}
+          />
           {page === "home" ? <Home go={go} /> : <MarketingPage page={page} go={go} />}
           <Footer go={go} />
         </div>
