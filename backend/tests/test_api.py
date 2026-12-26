@@ -868,3 +868,50 @@ def test_disease_detection_full_api(client: TestClient):
 
     missing = client.get(f"/api/v1/disease/scans/{scan_id}", headers=headers)
     assert missing.status_code == 404
+
+
+def test_india_location_market_prices(client: TestClient):
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+
+    locs = client.get("/api/v1/markets/locations")
+    assert locs.status_code == 200
+    loc_data = locs.json()
+    assert len(loc_data["states"]) >= 20
+    assert "Andhra Pradesh" in loc_data["states"]
+    assert "Guntur" in [d["district"] for d in loc_data["districts_by_state"]["Andhra Pradesh"]]
+    assert "Spices" in loc_data["categories"]
+
+    ap_spices = client.get(
+        "/api/v1/markets?country=India&state=Andhra%20Pradesh&district=Guntur&category=Spices",
+        headers=headers,
+    )
+    assert ap_spices.status_code == 200
+    data = ap_spices.json()
+    assert data["selected_state"] == "Andhra Pradesh"
+    assert data["selected_district"] == "Guntur"
+    assert len(data["prices"]) >= 5
+    first = data["prices"][0]
+    assert first["state"] == "Andhra Pradesh"
+    assert first["district"] == "Guntur"
+    assert first["category"] == "Spices"
+    assert first["min_price"] <= first["price"] <= first["max_price"]
+    assert first["arrival_date"]
+    assert len(first["trend_series"]) >= 3
+
+    all_india = client.get(
+        "/api/v1/markets?country=India&state=All%20India&q=rice",
+        headers=headers,
+    )
+    assert all_india.status_code == 200
+    ai_prices = all_india.json()["prices"]
+    assert any("Rice" in p["crop_name"] for p in ai_prices)
+    assert all_india.json()["top_movers"]
+
+    punjab_usd = client.get(
+        "/api/v1/markets?country=India&state=Punjab&currency=USD",
+        headers=headers,
+    )
+    assert punjab_usd.status_code == 200
+    assert punjab_usd.json()["currency_symbol"] == "$"
+    assert punjab_usd.json()["selected_state"] == "Punjab"
+    assert any(p["msp_display"] for p in punjab_usd.json()["prices"])
