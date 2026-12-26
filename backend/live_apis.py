@@ -472,44 +472,86 @@ async def fetch_live_fx_rates() -> Optional[dict]:
     return None
 
 
-async def fetch_agmarknet_prices() -> Optional[list[dict]]:
+async def fetch_agmarknet_prices(
+    state: str = "",
+    district: str = "",
+    commodity: str = "",
+    limit: int = 100,
+) -> Optional[list[dict]]:
     api_key = (os.getenv("DATA_GOV_IN_API_KEY") or "").strip()
     if not api_key or _live_disabled():
         return None
 
-    cached = _cache_get("agmarknet:telangana")
+    from india_markets import infer_crop_category, lookup_msp
+
+    st_key = (state or "all").strip()
+    dist_key = (district or "all").strip()
+    comm_key = (commodity or "all").strip()
+    cache_key = f"agmarknet:{st_key.lower()}:{dist_key.lower()}:{comm_key.lower()}:{limit}"
+    cached = _cache_get(cache_key)
     if cached:
         return cached
 
+    params: dict[str, Any] = {
+        "api-key": api_key,
+        "format": "json",
+        "limit": max(1, min(limit, 500)),
+    }
+    if state and state.lower() != "all india":
+        params["filters[state]"] = state
+    if district and district.lower() != "all":
+        params["filters[district]"] = district
+    if commodity and commodity.lower() != "all":
+        params["filters[commodity]"] = commodity
+
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=8.0) as client:
             r = await client.get(
                 "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070",
-                params={
-                    "api-key": api_key,
-                    "format": "json",
-                    "limit": 12,
-                    "filters[state]": "Telangana",
-                },
+                params=params,
             )
             if r.status_code == 200:
                 records = r.json().get("records") or []
                 parsed = []
-                for idx, rec in enumerate(records[:6], start=100):
+                for idx, rec in enumerate(records, start=2000):
                     modal = float(rec.get("modal_price") or 0)
                     if modal <= 0:
                         continue
+                    min_p = float(rec.get("min_price") or round(modal * 0.92))
+                    max_p = float(rec.get("max_price") or round(modal * 1.08))
+                    cname = (rec.get("commodity") or "Crop").strip()
+                    mname = (rec.get("market") or "APMC").strip()
+                    st_name = (rec.get("state") or state or "India").strip()
+                    d_name = (rec.get("district") or district or "").strip()
+                    # Estimate slight trend for sparkline since daily API returns a single snapshot
+                    spread = round(((modal - min_p) / max(modal, 1)) * 100, 1)
                     parsed.append({
                         "id": idx,
-                        "crop_name": rec.get("commodity", "Crop"),
-                        "market_name": f"{rec.get('market', 'APMC')} Market",
-                        "distance_km": 25,
-                        "price_per_quintal": modal,
-                        "change_pct": 1.5,
-                        "trend_series": [round(modal * 0.96), round(modal * 0.98), round(modal)],
+                        "crop_name": cname,
+                        "category": infer_crop_category(cname),
+                        "variety": (rec.get("variety") or "FAQ").strip(),
+                        "grade": (rec.get("grade") or "FAQ").strip(),
+                        "state": st_name,
+                        "district": d_name,
+                        "market_name": mname if "market" in mname.lower() or "apmc" in mname.lower() or "mandi" in mname.lower() else f"{mname} APMC",
+                        "distance_km": None,
+                        "min_price": round(min_p),
+                        "max_price": round(max_p),
+                        "price_per_quintal": round(modal),
+                        "msp": lookup_msp(cname),
+                        "change_pct": round(min(4.5, max(-3.5, (modal - (min_p + max_p) / 2.0) / max(modal, 1) * 100 + spread * 0.1)), 1),
+                        "trend_series": [
+                            round(modal * 0.97),
+                            round(modal * 0.98),
+                            round(min_p + (modal - min_p) * 0.6),
+                            round(modal * 0.99),
+                            round(modal),
+                        ],
+                        "arrival_date": (rec.get("arrival_date") or datetime.now().strftime("%d/%m/%Y")).strip(),
+                        "unit": "quintal",
                     })
                 if parsed:
-                    _cache_set("agmarknet:telangana", parsed, ttl_seconds=900)
+                    _cache_set(cache_key, parsed, ttl_seconds=900)
                     return parsed
     except Exception:
         pass
