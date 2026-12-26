@@ -86,6 +86,8 @@ function PageBody({
   go,
   user,
   onUserUpdated,
+  appLanguage,
+  onLanguageChange,
   selectedCropId,
   onSelectCrop,
   notify,
@@ -95,6 +97,8 @@ function PageBody({
   go: (p: PageId) => void;
   user: UserProfile | null;
   onUserUpdated: (u: UserProfile | null) => void;
+  appLanguage: AppLanguage;
+  onLanguageChange: (lang: AppLanguage) => void;
   selectedCropId: number;
   onSelectCrop: (id: number) => void;
   notify: (msg: string) => void;
@@ -114,9 +118,19 @@ function PageBody({
     );
   }
   if (page === "weather") return <WeatherPage user={user} notify={notify} />;
-  if (page === "disease") return <DiseasePage notify={notify} />;
+  if (page === "disease")
+    return (
+      <DiseasePage notify={notify} appLanguage={appLanguage} onLanguageChange={onLanguageChange} />
+    );
   if (page === "markets") return <MarketsPage user={user} notify={notify} />;
-  if (page === "assistant") return <AssistantPage notify={notify} />;
+  if (page === "assistant")
+    return (
+      <AssistantPage
+        notify={notify}
+        appLanguage={appLanguage}
+        onLanguageChange={onLanguageChange}
+      />
+    );
   if (page === "soil") return <SoilPage notify={notify} />;
   if (page === "crop-details")
     return <CropDetails cropId={selectedCropId} go={go} notify={notify} />;
@@ -250,6 +264,8 @@ function DashboardShell({
             go={go}
             user={user}
             onUserUpdated={onUserUpdated}
+            appLanguage={appLanguage}
+            onLanguageChange={onLanguageChange}
             selectedCropId={selectedCropId}
             onSelectCrop={setSelectedCropId}
             notify={notify}
