@@ -1302,24 +1302,69 @@ export function MarketsPage({
   const initialCountry = user?.country && countryToCurrency[user.country] ? user.country : "India";
   const [country, setCountry] = useState(initialCountry);
   const [currency, setCurrency] = useState(countryToCurrency[initialCountry] || "INR");
+  const [selectedState, setSelectedState] = useState(user?.state || "");
+  const [selectedDistrict, setSelectedDistrict] = useState(user?.district || "");
+  const [category, setCategory] = useState("All");
+  const [query, setQuery] = useState("");
   const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [selectedCropId, setSelectedCropId] = useState<number | null>(null);
   const [alertOpen, setAlertOpen] = useState(false);
   const [alertCrop, setAlertCrop] = useState(user?.main_crops?.[0] || "");
+  const [alertMarket, setAlertMarket] = useState("");
   const [targetPrice, setTargetPrice] = useState("3400");
 
-  const load = () =>
-    api
-      .markets(country, currency)
+  const load = (st = selectedState, dist = selectedDistrict, cat = category, q = query) => {
+    setLoading(true);
+    return api
+      .markets(country, currency, st, dist, cat === "All" ? "" : cat, q)
       .then((res) => {
         setData(res);
-        if (!alertCrop && res?.prices?.length) setAlertCrop(res.prices[0].crop_name);
+        if (country === "India" && !st && res?.selected_state) {
+          setSelectedState(res.selected_state);
+        }
+        if (res?.prices?.length) {
+          setSelectedCropId((prev) =>
+            res.prices.some((p: any) => p.id === prev) ? prev : res.prices[0].id,
+          );
+          if (!alertCrop) setAlertCrop(res.prices[0].crop_name);
+        } else {
+          setSelectedCropId(null);
+        }
       })
-      .catch(() => {});
-  useEffect(() => {
-    load();
-  }, [country, currency]);
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  };
 
-  const prices = data?.prices || [];
+  useEffect(() => {
+    load(selectedState, selectedDistrict, category, query);
+  }, [country, currency, selectedState, selectedDistrict, category]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      load(selectedState, selectedDistrict, category, query);
+    }, 240);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const prices: any[] = data?.prices || [];
+  const topMovers: any[] = data?.top_movers || prices.slice(0, 6);
+  const locationsMeta = data?.locations || null;
+  const statesList: string[] = locationsMeta?.states || [];
+  const districtOptions: { district: string; market_name: string }[] =
+    selectedState && selectedState !== "All India"
+      ? locationsMeta?.districts_by_state?.[selectedState] || []
+      : [];
+  const categories: string[] = data?.categories || [
+    "All",
+    "Cereals",
+    "Pulses",
+    "Oilseeds",
+    "Cash Crops",
+    "Spices",
+    "Vegetables",
+    "Fruits",
+  ];
   const kpis = data?.kpis || {
     market_index: "—",
     index_note: "Loading...",
@@ -1329,16 +1374,68 @@ export function MarketsPage({
     triggered_count: 0,
   };
   const sym = data?.currency_symbol || "₹";
+  const activeCrop = prices.find((p) => p.id === selectedCropId) || prices[0] || null;
+
+  const chartSeries: number[] =
+    activeCrop?.trend_series?.length >= 2 ? activeCrop.trend_series : [];
+  const chartMin = chartSeries.length ? Math.floor(Math.min(...chartSeries) * 0.96) : 0;
+  const chartMax = chartSeries.length ? Math.ceil(Math.max(...chartSeries) * 1.04) : 100;
+  const chartSpan = Math.max(1, chartMax - chartMin);
+  const chartPoints = chartSeries.map((val, idx) => {
+    const x = chartSeries.length === 1 ? 300 : (idx / (chartSeries.length - 1)) * 600;
+    const y = 175 - ((val - chartMin) / chartSpan) * 155;
+    return { x, y };
+  });
+  const linePath = chartPoints
+    .map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(" ");
+  const areaPath = chartPoints.length ? `${linePath} L600 190 L0 190 Z` : "";
+
+  const openAlertFor = (crop?: any) => {
+    if (crop) {
+      setAlertCrop(crop.crop_name);
+      setAlertMarket(crop.market_name || "");
+      setTargetPrice(String(Math.round((crop.price || 3400) * 1.05)));
+    }
+    setAlertOpen(true);
+  };
 
   const saveAlert = async (e: React.FormEvent) => {
     e.preventDefault();
     await api.createPriceAlert({
       crop_name: alertCrop,
+      market_name: alertMarket,
       target_price: parseFloat(targetPrice) || 3400,
     });
     setAlertOpen(false);
     notify(`Price alert set for ${alertCrop}`);
     load();
+  };
+
+  const renderSparkline = (series: number[], negative: boolean) => {
+    if (!series || series.length < 2) return <span className="microtrend">—</span>;
+    const lo = Math.min(...series);
+    const hi = Math.max(...series);
+    const span = Math.max(1, hi - lo);
+    const pts = series
+      .map((v, i) => {
+        const x = (i / (series.length - 1)) * 58;
+        const y = 18 - ((v - lo) / span) * 14;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+    return (
+      <svg width="60" height="22" viewBox="0 0 60 22" aria-hidden="true">
+        <polyline
+          fill="none"
+          stroke={negative ? "#dc2626" : "#16a34a"}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={pts}
+        />
+      </svg>
+    );
   };
 
   return (
@@ -1347,21 +1444,62 @@ export function MarketsPage({
         page="markets"
         subtitleOverride={
           data?.market_source
-            ? `${data.market_source} · FX: ${data.fx_source || "Live"}`
+            ? `${data.market_source}${data.selected_state ? ` · ${data.selected_state}${data.selected_district ? ` (${data.selected_district})` : ""}` : ""} · FX: ${data.fx_source || "Live"}`
             : undefined
         }
         action={
-          <div className="market-selects" style={{ display: "flex", gap: 8 }}>
+          <div className="market-selects" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <select
               className="rm-inline-select"
               value={country}
-              onChange={(e) => setCountry(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCountry(next);
+                setCurrency(countryToCurrency[next] || "INR");
+                if (next !== "India") {
+                  setSelectedState("");
+                  setSelectedDistrict("");
+                }
+              }}
             >
               <option value="India">India</option>
               <option value="Kenya">Kenya</option>
               <option value="Brazil">Brazil</option>
               <option value="United States">United States</option>
             </select>
+            {country === "India" && (
+              <>
+                <select
+                  className="rm-inline-select"
+                  value={selectedState || "Telangana"}
+                  onChange={(e) => {
+                    setSelectedState(e.target.value);
+                    setSelectedDistrict("");
+                  }}
+                >
+                  <option value="All India">All India</option>
+                  {statesList.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+                {selectedState && selectedState !== "All India" && (
+                  <select
+                    className="rm-inline-select"
+                    value={selectedDistrict}
+                    onChange={(e) => setSelectedDistrict(e.target.value)}
+                  >
+                    <option value="">All districts</option>
+                    {districtOptions.map((d) => (
+                      <option key={d.district} value={d.district}>
+                        {d.district}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
             <select
               className="rm-inline-select"
               value={currency}
@@ -1375,6 +1513,7 @@ export function MarketsPage({
           </div>
         }
       />
+
       <div className="metrics-grid">
         <MetricCard
           icon="chart"
@@ -1386,7 +1525,11 @@ export function MarketsPage({
           icon="sprout"
           label="Crops tracked"
           value={String(kpis.crops_tracked)}
-          note={`Across ${kpis.nearby_markets} markets`}
+          note={
+            country === "India"
+              ? `${selectedState || "India"}${selectedDistrict ? ` · ${selectedDistrict}` : ""}`
+              : `Across ${kpis.nearby_markets} markets`
+          }
         />
         <MetricCard
           icon="pin"
@@ -1402,19 +1545,116 @@ export function MarketsPage({
         />
       </div>
 
+      {country === "India" && (
+        <section className="panel" style={{ marginBottom: 16, padding: "14px 18px" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 10,
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategory(cat)}
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: 999,
+                    border: category === cat ? "1px solid #16a34a" : "1px solid #d1d5db",
+                    background: category === cat ? "#16a34a" : "#ffffff",
+                    color: category === cat ? "#ffffff" : "#374151",
+                    fontSize: 13,
+                    fontWeight: 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <input
+              type="search"
+              placeholder="Search crop, variety, district, mandi..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{
+                minWidth: 230,
+                padding: "7px 12px",
+                borderRadius: 8,
+                border: "1px solid #d1d5db",
+                fontSize: 13,
+              }}
+            />
+          </div>
+        </section>
+      )}
+
       <div className="dashboard-grid markets-grid">
         <section className="panel wide">
           <PanelTitle
-            title="Price movement"
+            title={
+              activeCrop ? `${activeCrop.crop_name} · ${activeCrop.market_name}` : "Price movement"
+            }
             link="Set price alert"
-            onClick={() => setAlertOpen(true)}
+            onClick={() => openAlertFor(activeCrop)}
           />
+          {activeCrop && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 14,
+                fontSize: 13,
+                color: "#4b5563",
+                marginBottom: 10,
+              }}
+            >
+              <span>
+                Modal: <strong>{activeCrop.price_display}</strong> / {activeCrop.unit || "quintal"}
+              </span>
+              {activeCrop.min_price_display && activeCrop.max_price_display && (
+                <span>
+                  Range:{" "}
+                  <strong>
+                    {activeCrop.min_price_display} – {activeCrop.max_price_display}
+                  </strong>
+                </span>
+              )}
+              {activeCrop.msp_display && (
+                <span>
+                  MSP:{" "}
+                  <strong style={{ color: activeCrop.above_msp ? "#15803d" : "#b45309" }}>
+                    {activeCrop.msp_display} ({activeCrop.above_msp ? "Above MSP" : "Below MSP"})
+                  </strong>
+                </span>
+              )}
+              {activeCrop.variety && <span>Variety: {activeCrop.variety}</span>}
+              {activeCrop.arrival_date && <span>Updated: {activeCrop.arrival_date}</span>}
+            </div>
+          )}
           <div className="big-chart">
             <div className="chart-labels">
-              <span>{sym}3,400</span>
-              <span>{sym}3,200</span>
-              <span>{sym}3,000</span>
-              <span>{sym}2,800</span>
+              <span>
+                {sym}
+                {chartMax.toLocaleString()}
+              </span>
+              <span>
+                {sym}
+                {Math.round(chartMin + chartSpan * 0.66).toLocaleString()}
+              </span>
+              <span>
+                {sym}
+                {Math.round(chartMin + chartSpan * 0.33).toLocaleString()}
+              </span>
+              <span>
+                {sym}
+                {chartMin.toLocaleString()}
+              </span>
             </div>
             <svg viewBox="0 0 600 190" preserveAspectRatio="none">
               <defs>
@@ -1423,28 +1663,39 @@ export function MarketsPage({
                   <stop offset="1" stopColor="#16a34a" stopOpacity="0" />
                 </linearGradient>
               </defs>
-              <path
-                className="area"
-                d="M0 160 C60 145,80 155,125 120 S210 130,255 80 S345 100,400 60 S490 70,600 18 L600 190 L0 190Z"
-              />
-              <path
-                className="line"
-                d="M0 160 C60 145,80 155,125 120 S210 130,255 80 S345 100,400 60 S490 70,600 18"
-              />
+              {areaPath && <path className="area" d={areaPath} />}
+              {linePath && <path className="line" d={linePath} />}
             </svg>
           </div>
         </section>
 
         <section className="panel">
-          <PanelTitle title="Top movers" link="Add alert" onClick={() => setAlertOpen(true)} />
-          {prices.map((p: any) => (
-            <div className="price-row" key={p.id}>
+          <PanelTitle
+            title="Top movers"
+            link="Add alert"
+            onClick={() => openAlertFor(activeCrop)}
+          />
+          {topMovers.map((p: any) => (
+            <div
+              className="price-row"
+              key={p.id}
+              onClick={() => setSelectedCropId(p.id)}
+              style={{
+                cursor: "pointer",
+                background: p.id === activeCrop?.id ? "#f0fdf4" : undefined,
+                borderRadius: 8,
+                padding: "6px 8px",
+              }}
+            >
               <span className="crop-thumb">
                 <Icon name="sprout" />
               </span>
               <p>
                 <b>{p.crop_name}</b>
-                <small>per quintal</small>
+                <small>
+                  {p.district ? `${p.district}, ` : ""}
+                  {p.state || "per quintal"}
+                </small>
               </p>
               <strong>
                 {p.price_display}
@@ -1457,34 +1708,88 @@ export function MarketsPage({
 
       <section className="panel market-table">
         <PanelTitle
-          title="Nearby market prices"
+          title={
+            loading
+              ? "Loading market prices..."
+              : `Market prices (${prices.length} crops${country === "India" ? ` · ${selectedState || "India"}` : ""})`
+          }
           link="Set alert"
-          onClick={() => setAlertOpen(true)}
+          onClick={() => openAlertFor(activeCrop)}
         />
-        <table>
-          <thead>
-            <tr>
-              <th>Crop</th>
-              <th>Market</th>
-              <th>Current price</th>
-              <th>Change</th>
-              <th>Trend</th>
-            </tr>
-          </thead>
-          <tbody>
-            {prices.map((p: any) => (
-              <tr key={p.id}>
-                <td>{p.crop_name}</td>
-                <td>{p.market_name}</td>
-                <td>{p.price_display}</td>
-                <td className={p.change_pct < 0 ? "negative" : "positive"}>{p.change_display}</td>
-                <td>
-                  <span className="microtrend">⌁</span>
-                </td>
+        <div style={{ overflowX: "auto" }}>
+          <table>
+            <thead>
+              <tr>
+                <th>Crop & Variety</th>
+                <th>Category</th>
+                <th>Market / Location</th>
+                <th>Min – Max</th>
+                <th>Modal Price</th>
+                <th>MSP</th>
+                <th>Change</th>
+                <th>Trend</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {prices.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ textAlign: "center", padding: 24, color: "#6b7280" }}>
+                    No crops matched your current filter. Try another category or search term.
+                  </td>
+                </tr>
+              ) : (
+                prices.map((p: any) => (
+                  <tr
+                    key={p.id}
+                    onClick={() => setSelectedCropId(p.id)}
+                    style={{
+                      cursor: "pointer",
+                      background: p.id === activeCrop?.id ? "#f0fdf4" : undefined,
+                    }}
+                  >
+                    <td>
+                      <strong>{p.crop_name}</strong>
+                      <div style={{ fontSize: 11, color: "#6b7280" }}>
+                        {p.variety || "Standard"} · {p.grade || "FAQ"}
+                      </div>
+                    </td>
+                    <td>{p.category || "—"}</td>
+                    <td>
+                      <div>{p.market_name}</div>
+                      <div style={{ fontSize: 11, color: "#6b7280" }}>
+                        {[p.district, p.state].filter(Boolean).join(", ")}
+                        {p.arrival_date ? ` · ${p.arrival_date}` : ""}
+                      </div>
+                    </td>
+                    <td style={{ whiteSpace: "nowrap", fontSize: 12 }}>
+                      {p.min_price_display && p.max_price_display
+                        ? `${p.min_price_display} – ${p.max_price_display}`
+                        : "—"}
+                    </td>
+                    <td>
+                      <strong>{p.price_display}</strong>
+                    </td>
+                    <td style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+                      {p.msp_display ? (
+                        <span
+                          style={{ color: p.above_msp ? "#15803d" : "#b45309", fontWeight: 500 }}
+                        >
+                          {p.msp_display}
+                        </span>
+                      ) : (
+                        <span style={{ color: "#9ca3af" }}>—</span>
+                      )}
+                    </td>
+                    <td className={p.change_pct < 0 ? "negative" : "positive"}>
+                      {p.change_display}
+                    </td>
+                    <td>{renderSparkline(p.trend_series, p.change_pct < 0)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <Modal open={alertOpen} title="Create market price alert" onClose={() => setAlertOpen(false)}>
@@ -1493,14 +1798,23 @@ export function MarketsPage({
             <span>Crop</span>
             <select value={alertCrop} onChange={(e) => setAlertCrop(e.target.value)}>
               {(prices.length
-                ? prices.map((p: any) => p.crop_name)
-                : ["Basmati Rice", "Cotton", "Soybean", "Maize"]
+                ? Array.from(new Set(prices.map((p: any) => p.crop_name)))
+                : ["Paddy (Rice)", "Basmati Rice", "Cotton", "Soybean", "Maize (Corn)"]
               ).map((name: string) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
               ))}
             </select>
+          </label>
+          <label className="field">
+            <span>Market (optional)</span>
+            <input
+              type="text"
+              value={alertMarket}
+              placeholder="e.g. Guntur Mirchi & APMC Yard"
+              onChange={(e) => setAlertMarket(e.target.value)}
+            />
           </label>
           <label className="field">
             <span>Target price ({sym} / quintal)</span>
