@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { api, setAuthToken, UserProfile } from "../api/client";
 import { Button, Icon, IconName, Logo, PageId, pageInfo, publicNav } from "../components/Icons";
+import { AppLanguage, LANGUAGE_OPTIONS, normalizeLanguage } from "../i18n/translator";
 
 const faqItems: [string, string][] = [
   [
@@ -59,7 +60,17 @@ const featureItems: [IconName, string, string][] = [
   ],
 ];
 
-export function PublicHeader({ page, go }: { page: PageId; go: (p: PageId) => void }) {
+export function PublicHeader({
+  page,
+  go,
+  appLanguage = "English",
+  onLanguageChange,
+}: {
+  page: PageId;
+  go: (p: PageId) => void;
+  appLanguage?: AppLanguage;
+  onLanguageChange?: (lang: AppLanguage) => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <header className="public-header">
@@ -80,7 +91,22 @@ export function PublicHeader({ page, go }: { page: PageId; go: (p: PageId) => vo
           </button>
         ))}
       </nav>
-      <div className="header-actions">
+      <div className="header-actions" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        {onLanguageChange && (
+          <select
+            className="language"
+            value={appLanguage}
+            onChange={(e) => onLanguageChange(normalizeLanguage(e.target.value))}
+            aria-label="Language"
+            title="Translate website language"
+          >
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.short} · {opt.value === "English" ? "EN" : opt.value}
+              </option>
+            ))}
+          </select>
+        )}
         <button className="text-button" onClick={() => go("login")}>
           Log in
         </button>
