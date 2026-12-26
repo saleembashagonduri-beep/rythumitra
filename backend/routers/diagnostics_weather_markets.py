@@ -11,6 +11,12 @@ from agronomy import DISEASE_PROFILES, analyze_crop_disease, score_soil_sample
 from auth import get_current_user
 from database import BASE_DIR, get_db
 from gemini_ai import analyze_crop_disease_gemini, gemini_configured, generate_gemini_soil_insight
+from india_markets import (
+    CATEGORIES as INDIA_CATEGORIES,
+    build_india_market_rows,
+    list_india_locations,
+    resolve_state_district,
+)
 from live_apis import (
     fetch_agmarknet_prices,
     fetch_live_fx_rates,
@@ -386,10 +392,19 @@ async def get_weather(location: str = "Warangal, India", db: AsyncSession = Depe
     }
 
 
+@router.get("/markets/locations")
+async def get_market_locations():
+    return list_india_locations()
+
+
 @router.get("/markets")
 async def get_markets(
     country: str = "India",
     currency: str = "INR",
+    state: str = "",
+    district: str = "",
+    category: str = "",
+    q: str = "",
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -401,52 +416,143 @@ async def get_markets(
     factor = rates.get(cur_code, fallback_rates.get(cur_code, 1.0))
     symbol = symbols.get(cur_code, "₹")
 
-    live_mandi = await fetch_agmarknet_prices()
-    res = await db.execute(select(MarketPrice).order_by(MarketPrice.id))
-    db_prices = res.scalars().all()
+    is_india = (country or "India").strip().lower() == "india"
+    selected_state = ""
+    selected_district = ""
+    live_mandi = None
+    raw_rows: list[dict] = []
+
+    if is_india:
+        selected_state, selected_district = resolve_state_district(
+            state=state,
+            district=district,
+            user_state=current_user.state or "",
+            user_district=current_user.district or "",
+        )
+        live_mandi = await fetch_agmarknet_prices(
+            state="" if selected_state == "All India" else selected_state,
+            district=selected_district,
+            limit=120,
+        )
+        if live_mandi:
+            raw_rows = live_mandi
+            cat_l = (category or "").strip().lower()
+            ql = (q or "").strip().lower()
+            if cat_l and cat_l != "all":
+                raw_rows = [r for r in raw_rows if (r.get("category") or "").lower() == cat_l]
+            if ql:
+                raw_rows = [
+                    r for r in raw_rows
+                    if ql in (r.get("crop_name") or "").lower()
+                    or ql in (r.get("market_name") or "").lower()
+                    or ql in (r.get("district") or "").lower()
+                    or ql in (r.get("state") or "").lower()
+                    or ql in (r.get("variety") or "").lower()
+                ]
+        else:
+            raw_rows = build_india_market_rows(
+                state=selected_state,
+                district=selected_district,
+                category=category,
+                search=q,
+            )
+    else:
+        res = await db.execute(select(MarketPrice).order_by(MarketPrice.id))
+        db_prices = res.scalars().all()
+        raw_rows = [
+            {
+                "id": p.id,
+                "crop_name": p.crop_name,
+                "category": "All",
+                "variety": "Standard",
+                "grade": "FAQ",
+                "state": country,
+                "district": "",
+                "market_name": p.market_name,
+                "distance_km": p.distance_km,
+                "min_price": round(p.price_per_quintal * 0.94),
+                "max_price": round(p.price_per_quintal * 1.06),
+                "price_per_quintal": p.price_per_quintal,
+                "msp": None,
+                "change_pct": p.change_pct,
+                "trend_series": p.trend_series or [],
+                "arrival_date": "",
+                "unit": "quintal",
+            }
+            for p in db_prices
+        ]
+        if q.strip():
+            ql = q.strip().lower()
+            raw_rows = [
+                r for r in raw_rows
+                if ql in (r.get("crop_name") or "").lower()
+                or ql in (r.get("market_name") or "").lower()
+            ]
 
     alerts_res = await db.execute(
         select(PriceAlert).where(PriceAlert.user_id == current_user.id).order_by(PriceAlert.id.desc())
     )
     alerts = alerts_res.scalars().all()
 
-    raw_rows = live_mandi if live_mandi else [
-        {
-            "id": p.id,
-            "crop_name": p.crop_name,
-            "market_name": p.market_name,
-            "distance_km": p.distance_km,
-            "price_per_quintal": p.price_per_quintal,
-            "change_pct": p.change_pct,
-            "trend_series": p.trend_series or [],
-        }
-        for p in db_prices
-    ]
+    def _fmt(val: Optional[float]) -> Optional[str]:
+        if val is None:
+            return None
+        conv = round(val * factor, 2 if factor < 1 else 0)
+        return f"{symbol}{conv:,.2f}" if factor < 1 else f"{symbol}{int(conv):,}"
 
     items = []
     for p in raw_rows:
         converted = round(p["price_per_quintal"] * factor, 2 if factor < 1 else 0)
-        price_str = f"{symbol}{converted:,.2f}" if factor < 1 else f"{symbol}{int(converted):,}"
-        chg = p["change_pct"]
+        min_conv = round(p.get("min_price", p["price_per_quintal"]) * factor, 2 if factor < 1 else 0)
+        max_conv = round(p.get("max_price", p["price_per_quintal"]) * factor, 2 if factor < 1 else 0)
+        msp_raw = p.get("msp")
+        msp_conv = round(msp_raw * factor, 2 if factor < 1 else 0) if msp_raw else None
+        chg = float(p.get("change_pct") or 0.0)
         items.append({
             "id": p["id"],
             "crop_name": p["crop_name"],
+            "category": p.get("category") or "Other",
+            "variety": p.get("variety") or "Standard",
+            "grade": p.get("grade") or "FAQ",
+            "state": p.get("state") or country,
+            "district": p.get("district") or "",
             "market_name": p["market_name"],
-            "distance_km": p["distance_km"],
+            "distance_km": p.get("distance_km"),
+            "min_price": min_conv,
+            "min_price_display": _fmt(p.get("min_price")),
+            "max_price": max_conv,
+            "max_price_display": _fmt(p.get("max_price")),
             "price": converted,
-            "price_display": price_str,
+            "price_display": _fmt(p["price_per_quintal"]),
+            "msp": msp_conv,
+            "msp_display": _fmt(msp_raw),
+            "above_msp": (p["price_per_quintal"] >= msp_raw) if msp_raw else None,
             "change_pct": chg,
             "change_display": f"+{chg:.1f}%" if chg >= 0 else f"−{abs(chg):.1f}%",
-            "trend_series": [round(v * factor, 1) for v in p["trend_series"]],
+            "trend_series": [round(v * factor, 1) for v in (p.get("trend_series") or [])],
+            "arrival_date": p.get("arrival_date") or "",
+            "unit": p.get("unit") or "quintal",
         })
 
+    top_movers = sorted(items, key=lambda x: abs(x["change_pct"]), reverse=True)[:6]
     avg_chg = round(sum(p["change_pct"] for p in items) / len(items), 1) if items else 0.0
     avg_idx = round(sum(p["price_per_quintal"] for p in raw_rows) / len(raw_rows) * factor / 3.2, 0) if raw_rows else 0
+
+    if is_india:
+        market_source = "Agmarknet Live (data.gov.in)" if live_mandi else "All-India APMC Reference Feed"
+    else:
+        market_source = "Regional Market Feed"
+
     return {
         "country": country,
         "currency": cur_code,
         "currency_symbol": symbol,
-        "market_source": "Agmarknet Live (data.gov.in)" if live_mandi else "Regional APMC Feed",
+        "selected_state": selected_state,
+        "selected_district": selected_district,
+        "live_agmarknet": bool(live_mandi),
+        "market_source": market_source,
+        "categories": INDIA_CATEGORIES if is_india else ["All"],
+        "locations": list_india_locations() if is_india else None,
         "fx_source": live_fx["source"] if live_fx else "Static Reference",
         "fx_updated_at": live_fx["updated_at"] if live_fx else "",
         "kpis": {
@@ -457,6 +563,7 @@ async def get_markets(
             "alerts_count": len(alerts),
             "triggered_count": sum(1 for a in alerts if a.triggered),
         },
+        "top_movers": top_movers,
         "prices": items,
         "alerts": [
             {
