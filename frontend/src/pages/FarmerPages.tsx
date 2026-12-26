@@ -1001,10 +1001,24 @@ export function WeatherPage({
   );
 }
 
-export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
+export function DiseasePage({
+  notify,
+  appLanguage,
+  onLanguageChange,
+}: {
+  notify: (msg: string) => void;
+  appLanguage?: string;
+  onLanguageChange?: (lang: any) => void;
+}) {
   const [cropType, setCropType] = useState("Cotton");
-  const [language, setLanguage] = useState("English");
+  const [language, setLanguage] = useState(appLanguage || "English");
   const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (appLanguage && appLanguage !== language) {
+      setLanguage(appLanguage);
+    }
+  }, [appLanguage]);
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<DiseaseScanItem | null>(null);
   const [scans, setScans] = useState<DiseaseScanItem[]>([]);
@@ -1180,10 +1194,20 @@ export function DiseasePage({ notify }: { notify: (msg: string) => void }) {
             </label>
             <label className="field">
               <span>Language</span>
-              <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <select
+                value={language}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setLanguage(next);
+                  onLanguageChange?.(next);
+                }}
+              >
                 <option value="English">English</option>
                 <option value="తెలుగు">తెలుగు</option>
                 <option value="हिन्दी">हिन्दी</option>
+                <option value="தமிழ்">தமிழ்</option>
+                <option value="ಕನ್ನಡ">ಕನ್ನಡ</option>
+                <option value="मराठी">मराठी</option>
                 <option value="Kiswahili">Kiswahili</option>
               </select>
             </label>
@@ -1837,11 +1861,19 @@ export function MarketsPage({
   );
 }
 
-export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
+export function AssistantPage({
+  notify,
+  appLanguage,
+  onLanguageChange,
+}: {
+  notify: (msg: string) => void;
+  appLanguage?: string;
+  onLanguageChange?: (lang: any) => void;
+}) {
   const [convs, setConvs] = useState<ConversationItem[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [text, setText] = useState("");
-  const [language, setLanguage] = useState("English");
+  const [language, setLanguage] = useState(appLanguage || "English");
   const [aiProvider, setAiProvider] = useState("Farm context enabled");
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
@@ -1850,10 +1882,19 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    if (appLanguage && appLanguage !== language) {
+      setLanguage(appLanguage);
+    }
+  }, [appLanguage]);
+
   const langToLocale: Record<string, string> = {
     English: "en-IN",
     తెలుగు: "te-IN",
     हिन्दी: "hi-IN",
+    தமிழ்: "ta-IN",
+    ಕನ್ನಡ: "kn-IN",
+    मराठी: "mr-IN",
     Kiswahili: "sw-KE",
   };
 
@@ -2012,11 +2053,18 @@ export function AssistantPage({ notify }: { notify: (msg: string) => void }) {
           <select
             className="language"
             value={language}
-            onChange={(e) => setLanguage(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setLanguage(next);
+              onLanguageChange?.(next);
+            }}
           >
             <option value="English">English</option>
             <option value="తెలుగు">తెలుగు</option>
             <option value="हिन्दी">हिन्दी</option>
+            <option value="தமிழ்">தமிழ்</option>
+            <option value="ಕನ್ನಡ">ಕನ್ನಡ</option>
+            <option value="मराठी">मराठी</option>
             <option value="Kiswahili">Kiswahili</option>
           </select>
         }
