@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, getAuthToken, setAuthToken, UserProfile } from "./api/client";
 import { adminNav, farmerNav, Icon, IconName, Logo, PageId } from "./components/Icons";
+import {
+  applyDomTranslation,
+  AppLanguage,
+  LANG_STORAGE_KEY,
+  LANGUAGE_OPTIONS,
+  normalizeLanguage,
+} from "./i18n/translator";
 import { AdminPage } from "./pages/AdminPages";
 import {
   AssistantPage,
@@ -127,12 +134,16 @@ function DashboardShell({
   go,
   user,
   onUserUpdated,
+  appLanguage,
+  onLanguageChange,
   notify,
 }: {
   page: PageId;
   go: (p: PageId) => void;
   user: UserProfile | null;
   onUserUpdated: (u: UserProfile | null) => void;
+  appLanguage: AppLanguage;
+  onLanguageChange: (lang: AppLanguage) => void;
   notify: (msg: string) => void;
 }) {
   const [navOpen, setNavOpen] = useState(false);
@@ -166,12 +177,14 @@ function DashboardShell({
   };
 
   const handleLangChange = async (lang: string) => {
+    const normalized = normalizeLanguage(lang);
+    onLanguageChange(normalized);
     try {
-      const res = await api.updateProfile({ preferred_language: lang });
+      const res = await api.updateProfile({ preferred_language: normalized });
       onUserUpdated(res.user);
-      notify(`Language switched to ${lang}`);
+      notify(`Language switched to ${normalized}`);
     } catch {
-      notify(`Language set to ${lang}`);
+      notify(`Language switched to ${normalized}`);
     }
   };
 
@@ -206,14 +219,16 @@ function DashboardShell({
           <div>
             <select
               className="language"
-              value={user?.preferred_language || "English"}
+              value={appLanguage}
               onChange={(e) => handleLangChange(e.target.value)}
               aria-label="Language"
+              title="Translate app language"
             >
-              <option value="English">EN</option>
-              <option value="తెలుగు">TE</option>
-              <option value="हिन्दी">HI</option>
-              <option value="Kiswahili">SW</option>
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.short} · {opt.value === "English" ? "EN" : opt.value}
+                </option>
+              ))}
             </select>
             <button
               className="icon-button"
@@ -271,6 +286,51 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(() => !getAuthToken());
   const [toast, setToast] = useState("");
+  const [appLanguage, setAppLanguage] = useState<AppLanguage>(() => {
+    try {
+      return normalizeLanguage(localStorage.getItem(LANG_STORAGE_KEY));
+    } catch {
+      return "English";
+    }
+  });
+
+  const changeAppLanguage = (lang: AppLanguage) => {
+    setAppLanguage(lang);
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (user?.preferred_language) {
+      const normalized = normalizeLanguage(user.preferred_language);
+      setAppLanguage(normalized);
+      try {
+        localStorage.setItem(LANG_STORAGE_KEY, normalized);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [user?.preferred_language]);
+
+  useEffect(() => {
+    const run = () => applyDomTranslation(appLanguage, document.body);
+    run();
+    const timer = window.setTimeout(run, 180);
+    let rafId = 0;
+    const observer = new MutationObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(run);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.clearTimeout(timer);
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [appLanguage, page]);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -315,7 +375,15 @@ export default function App() {
       ) : page === "onboarding" ? (
         <Onboarding go={go} user={user} onUserUpdated={setUser} />
       ) : !publicPage ? (
-        <DashboardShell page={page} go={go} user={user} onUserUpdated={setUser} notify={notify} />
+        <DashboardShell
+          page={page}
+          go={go}
+          user={user}
+          onUserUpdated={setUser}
+          appLanguage={appLanguage}
+          onLanguageChange={changeAppLanguage}
+          notify={notify}
+        />
       ) : (
         <div className="site">
           <PublicHeader page={page} go={go} />
