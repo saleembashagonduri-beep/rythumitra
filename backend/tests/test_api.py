@@ -1019,3 +1019,39 @@ def test_autonomous_ai_agent_orchestration(client: TestClient, monkeypatch):
     )
     assert steps_te.status_code == 200
     assert "సాగు విధానం" in steps_te.json()["conversation"]["messages"][-1]["content"]
+
+
+def test_multilingual_tts_endpoint(client: TestClient, monkeypatch):
+    import routers.assistant_calendar_community as acc
+
+    captured = []
+
+    class DummyAudioResp:
+        status_code = 200
+        content = b"ID3-fake-mp3-bytes"
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, params=None):
+            captured.append((url, params))
+            return DummyAudioResp()
+
+    monkeypatch.setattr(acc.httpx, "AsyncClient", DummyClient)
+
+    for lang_in, expected_tl in [("te", "te"), ("తెలుగు", "te"), ("hi", "hi"), ("ta", "ta"), ("kn", "kn"), ("mr", "mr"), ("sw", "sw")]:
+        r = client.get("/api/v1/assistant/tts", params={"lang": lang_in, "text": "నమస్కారం రైతు మిత్ర"})
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("audio/mpeg")
+        assert r.content == b"ID3-fake-mp3-bytes"
+        assert captured[-1][1]["tl"] == expected_tl
+
+    bad = client.get("/api/v1/assistant/tts", params={"lang": "te", "text": "   "})
+    assert bad.status_code == 400
