@@ -2141,7 +2141,17 @@ export function AssistantPage({
                   </div>
                 )}
                 <div>
-                  <p style={{ whiteSpace: "pre-line" }}>{m.content}</p>
+                  <p style={{ whiteSpace: "pre-line" }}>
+                    {m.content
+                      .split(/(\*\*[^*]+\*\*)/g)
+                      .map((part, idx) =>
+                        part.startsWith("**") && part.endsWith("**") ? (
+                          <strong key={idx}>{part.slice(2, -2)}</strong>
+                        ) : (
+                          part
+                        ),
+                      )}
+                  </p>
                   {m.role !== "user" && (
                     <div className="msg-actions">
                       <button
