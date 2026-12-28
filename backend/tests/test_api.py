@@ -641,7 +641,7 @@ def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
 
         async def post(self, url, params=None, json=None):
             calls.append((url, json))
-            if "gemini-2.5-flash" in url or "gemini-flash-latest" in url:
+            if "gemini-3.5-flash-lite" in url or "gemini-3.8-flash" in url or "gemini-flash-latest" in url:
                 return DummyResponse(404, {"error": {"message": "not found"}})
             user_parts = (json.get("contents") or [{}])[-1].get("parts") or []
             if any("inline_data" in p for p in user_parts):
@@ -683,7 +683,7 @@ def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
         json={"content": "Should I irrigate today?", "language": "తెలుగు"},
     )
     assert chat.status_code == 200
-    assert chat.json()["ai_provider"] == "Gemini Agent (gemini-2.0-flash)"
+    assert chat.json()["ai_provider"] == "Gemini Agent (gemini-2.5-flash)"
     assert "5:30" in chat.json()["conversation"]["messages"][-1]["content"]
 
     scan = client.post(
@@ -693,7 +693,7 @@ def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
         files={"image": ("paddy-streak.jpg", b"fake-jpeg-image", "image/jpeg")},
     )
     assert scan.status_code == 201
-    assert scan.json()["ai_provider"] == "Gemini Vision (gemini-2.0-flash)"
+    assert scan.json()["ai_provider"] == "Gemini Vision (gemini-2.5-flash)"
     assert scan.json()["scan"]["disease_name"] == "Bacterial leaf streak"
     assert scan.json()["scan"]["confidence_pct"] == 96
 
