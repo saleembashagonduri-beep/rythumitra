@@ -87,6 +87,7 @@ async def generate_gemini_chat_reply(
     scans: Optional[list] = None,
     image_bytes: Optional[bytes] = None,
     mime_type: str = "image/jpeg",
+    orchestration: Optional[dict] = None,
 ) -> Optional[tuple[str, str]]:
     crop_lines = [
         f"- {c.name} ({c.field_name}, {c.growth_stage}, {c.health_status}, score {c.health_score}/100, est {c.expected_yield_t_ha} t/ha, harvest in {c.days_to_harvest}d)"
@@ -139,12 +140,24 @@ async def generate_gemini_chat_reply(
         or "No recent disease scans"
     )
 
+    orch_block = ""
+    if orchestration:
+        tools_list = ", ".join(orchestration.get("tools_used") or []) or "none"
+        src_list = ", ".join(s.get("name", "") for s in (orchestration.get("sources") or []) if s.get("name")) or "internal DB"
+        orch_json = json.dumps(orchestration.get("data") or {}, ensure_ascii=False, default=str)[:4500]
+        orch_block = (
+            f"\n\nAutonomous Agent Tools Executed: {tools_list}\n"
+            f"Verified Sources: {src_list}\n"
+            f"Tool Results JSON:\n{orch_json}\n"
+        )
+
     system_text = (
-        f"You are Mitra AI, an expert agricultural advisor inside Rythu Mitra assisting {user_name} in {district or 'their region'}, {country or 'their country'}. "
-        f"Always respond strictly in {language or 'English'} using clear, farmer-friendly wording. "
-        "Structure your answer concisely with short bullet points covering: immediate action, exact timing/dosage (when applicable), and a brief yield/cost or safety tip. "
-        "If an image is attached, inspect the leaf, pest, or soil closely and explain the likely issue, organic & chemical treatment, and prevention. "
-        "Ground every answer in the farmer's live context below:\n"
+        f"You are RYTHU MITRA AI FARMER AGENT, an expert autonomous agricultural advisor assisting {user_name} in {district or 'their region'}, {country or 'their country'}. "
+        f"Always respond strictly in {language or 'English'} using simple, farmer-friendly wording. "
+        "Structure your answer clearly and concisely with: 1) Direct answer, 2) Key live numbers/findings (from tool results below), 3) Step-by-step action, 4) Risks/precautions (never claim uncertain forecasts or diagnoses are guaranteed), and 5) Data source attribution. "
+        "Do NOT invent live prices, weather forecasts, subsidies, or unsupported pesticide dosages. If key farm info (like soil type or water source) is missing, ask one short follow-up question. "
+        "If an image is attached, inspect the leaf, pest, or soil closely and explain the likely issue, organic & safe treatment, prevention, and advise expert verification if uncertain. "
+        "Ground every answer in the farmer's live context and tool outputs below:\n"
         f"Weather: {wx_line}\n"
         f"Soil: {soil_line}\n"
         f"Markets: {market_line}\n"
@@ -152,6 +165,7 @@ async def generate_gemini_chat_reply(
         f"Recent Disease Scans: {scan_line}\n"
         f"Eligible Govt Schemes: {scheme_line}\n"
         "Crops:\n" + ("\n".join(crop_lines) if crop_lines else "- No crops logged yet")
+        + orch_block
     )
 
     raw_contents: list[dict[str, Any]] = []
