@@ -683,7 +683,7 @@ def test_gemini_ai_chat_vision_and_soil(client, monkeypatch):
         json={"content": "Should I irrigate today?", "language": "తెలుగు"},
     )
     assert chat.status_code == 200
-    assert chat.json()["ai_provider"] == "Gemini (gemini-2.0-flash)"
+    assert chat.json()["ai_provider"] == "Gemini Agent (gemini-2.0-flash)"
     assert "5:30" in chat.json()["conversation"]["messages"][-1]["content"]
 
     scan = client.post(
@@ -915,3 +915,82 @@ def test_india_location_market_prices(client: TestClient):
     assert punjab_usd.json()["currency_symbol"] == "$"
     assert punjab_usd.json()["selected_state"] == "Punjab"
     assert any(p["msp_display"] for p in punjab_usd.json()["prices"])
+
+
+def test_autonomous_ai_agent_orchestration(client: TestClient, monkeypatch):
+    import ai_agent
+
+    async def fake_weather(location: str):
+        return {
+            "location": location,
+            "coordinates": {"lat": 14.4673, "lon": 78.8242},
+            "temp_c": 31,
+            "condition": "Partly cloudy",
+            "humidity_pct": 58,
+            "wind_kmh": 11,
+            "rain_chance_pct": 25,
+            "rain_mm": "0.5 mm expected",
+            "soil_moisture_pct": 42,
+            "et0_mm": 4.2,
+            "advisory_title": "Plan irrigation for early evening",
+            "advisory_body": "Favor 5:30–7:00 PM irrigation.",
+            "updated_at": "2026-12-28 10:00 UTC",
+        }
+
+    async def fake_nasa(lat: float, lon: float):
+        return {"yield_factor": 1.05, "avg_temp_c": 29.0, "avg_solar_mj_m2": 18.2}
+
+    monkeypatch.setattr(ai_agent, "fetch_live_weather", fake_weather)
+    monkeypatch.setattr(ai_agent, "fetch_nasa_agro_summary", fake_nasa)
+
+    headers = _auth_headers(client, "arjun@rythumitra.ag", "farmer123")
+    conv = client.post(
+        "/api/v1/assistant/conversations",
+        headers=headers,
+        json={"title": "Agent test", "language": "తెలుగు"},
+    )
+    assert conv.status_code == 201
+    conv_id = conv.json()["conversation"]["id"]
+    assert "నమస్కారం" in conv.json()["conversation"]["messages"][0]["content"]
+
+    # 1. Weather query in Telugu (with common typo "wheater")
+    wx_res = client.post(
+        f"/api/v1/assistant/conversations/{conv_id}/messages",
+        headers=headers,
+        json={"content": "tell the kadapa wheater report", "language": "తెలుగు"},
+    )
+    assert wx_res.status_code == 200
+    wx_body = wx_res.json()
+    assert "weather_analysis_tool" in wx_body["tools_used"]
+    reply = wx_body["conversation"]["messages"][-1]["content"]
+    assert "వాతావరణ నివేదిక" in reply
+    assert "Kadapa" in reply
+    assert "31°C" in reply
+    assert "active crops are progressing well" not in reply
+
+    # 2. Multi-tool crop recommendation query
+    rec_res = client.post(
+        f"/api/v1/assistant/conversations/{conv_id}/messages",
+        headers=headers,
+        json={"content": "I have 3 acres of land in Telangana. Which crop should I grow?", "language": "English"},
+    )
+    assert rec_res.status_code == 200
+    rec_body = rec_res.json()
+    assert "crop_recommendation_tool" in rec_body["tools_used"]
+    assert "weather_analysis_tool" in rec_body["tools_used"]
+    assert "crop_price_tool" in rec_body["tools_used"]
+    assert "soil_analysis_tool" in rec_body["tools_used"]
+    assert "Top Crop Options for 3.0 acres" in rec_body["conversation"]["messages"][-1]["content"]
+
+    # 3. Profit calculator query
+    prof_res = client.post(
+        f"/api/v1/assistant/conversations/{conv_id}/messages",
+        headers=headers,
+        json={"content": "What is the profit for 2 acres of cotton in Guntur?", "language": "English"},
+    )
+    assert prof_res.status_code == 200
+    prof_body = prof_res.json()
+    assert "profit_calculator_tool" in prof_body["tools_used"]
+    assert "crop_price_tool" in prof_body["tools_used"]
+    assert "Profit Estimate" in prof_body["conversation"]["messages"][-1]["content"]
+    assert "Cotton" in prof_body["conversation"]["messages"][-1]["content"]
