@@ -1,6 +1,7 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -56,6 +57,92 @@ def serialize_conv(conv: AiConversation) -> dict:
             for m in (conv.messages or [])
         ],
     }
+
+
+@router.get("/assistant/tts")
+async def synthesize_tts_audio(
+    text: str,
+    lang: str = "en",
+):
+    """Stream natural TTS audio (MP3) for all 7 supported languages."""
+    clean_text = (text or "").strip()[:480]
+    if not clean_text:
+        raise HTTPException(status_code=400, detail="Text is required")
+
+    lang_map = {
+        "english": "en",
+        "en": "en",
+        "en-in": "en",
+        "తెలుగు": "te",
+        "telugu": "te",
+        "te": "te",
+        "te-in": "te",
+        "हिन्दी": "hi",
+        "hindi": "hi",
+        "hi": "hi",
+        "hi-in": "hi",
+        "தமிழ்": "ta",
+        "tamil": "ta",
+        "ta": "ta",
+        "ta-in": "ta",
+        "ಕನ್ನಡ": "kn",
+        "kannada": "kn",
+        "kn": "kn",
+        "kn-in": "kn",
+        "मराठी": "mr",
+        "marathi": "mr",
+        "mr": "mr",
+        "mr-in": "mr",
+        "kiswahili": "sw",
+        "swahili": "sw",
+        "sw": "sw",
+        "sw-ke": "sw",
+    }
+    tl = lang_map.get((lang or "en").strip().lower(), "en")
+
+    # Split into <=180 char chunks so Google TTS always succeeds cleanly
+    words = clean_text.split()
+    chunks: list[str] = []
+    cur = ""
+    for w in words:
+        if len(cur) + len(w) + 1 <= 180:
+            cur = f"{cur} {w}".strip()
+        else:
+            if cur:
+                chunks.append(cur)
+            cur = w[:180]
+    if cur:
+        chunks.append(cur)
+
+    audio_parts: list[bytes] = []
+    try:
+        async with httpx.AsyncClient(
+            timeout=10.0,
+            headers={"User-Agent": "Mozilla/5.0"},
+        ) as client:
+            for chunk in chunks[:4]:
+                r = await client.get(
+                    "https://translate.google.com/translate_tts",
+                    params={
+                        "ie": "UTF-8",
+                        "client": "tw-ob",
+                        "tl": tl,
+                        "q": chunk,
+                    },
+                )
+                if r.status_code == 200 and r.content:
+                    audio_parts.append(r.content)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"TTS service unavailable: {exc}")
+
+    if not audio_parts:
+        raise HTTPException(status_code=502, detail="Could not synthesize audio for selected language")
+
+    return Response(
+        content=b"".join(audio_parts),
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @router.get("/assistant/conversations")
