@@ -243,6 +243,13 @@ def detect_intents(text: str, has_image: bool = False) -> set[str]:
         intents.add("schemes")
 
     if any(k in low for k in [
+        "step", "steps", "how to", "guide", "cultivat", "farming", "framing", "process",
+        "method", "procedure", "nursery", "transplant", "sowing", "practices", "package of practice",
+        "సాగు", "దశలు", "విధానం", "పద్ధతి", "खेती", "तरीका", "विधि", "चरण",
+    ]):
+        intents.add("cultivation_guide")
+
+    if any(k in low for k in [
         "pest", "risk", "alert", "warning", "outbreak", "prevent",
         "తెగులు", "హెచ్చరిక", "कीट", "खतरा", "चेतावनी",
     ]):
@@ -254,6 +261,114 @@ def detect_intents(text: str, has_image: bool = False) -> set[str]:
         intents.update({"weather", "market", "profile"})
 
     return intents
+
+
+_CULTIVATION_GUIDES: dict[str, dict[str, list[str]]] = {
+    "Paddy (Rice)": {
+        "en": [
+            "1. Seed & Variety Selection: Choose certified region-suited varieties (e.g., Sona Masoori / BPT-5204, MTU-1010, Pusa Basmati). Use ~12–15 kg seed per acre (transplanting).",
+            "2. Seed Treatment: Treat seeds with Carbendazim (2 g/kg) or Trichoderma viride (4–5 g/kg) to prevent seed-borne diseases.",
+            "3. Nursery Preparation: Raise a raised wet nursery bed; sow sprouted seeds and keep soil moist. Seedlings are ready in 21–25 days.",
+            "4. Main Field Preparation: Plough 2–3 times, puddle well, level the field evenly, and apply basal FYM/compost (2–4 t/acre).",
+            "5. Transplanting: Plant 2–3 seedlings per hill at 15×15 cm or 20×15 cm spacing and 2–3 cm depth.",
+            "6. Water Management: Maintain 2–5 cm standing water during active vegetative & flowering stages; drain 10–15 days before harvest.",
+            "7. Fertilizer Schedule: Split NPK based on soil test — basal P & K + 1/3 N at transplanting, 1/3 N at active tillering (25–30 DAT), and 1/3 N at panicle initiation (50–55 DAT).",
+            "8. Weed & Pest Management: Apply pre-emergence herbicide within 3–5 DAT or hand-weed at 20 & 40 DAT. Scout regularly for stem borer, BPH, leaf folder, and blast/sheath blight.",
+            "9. Harvesting & Storage: Harvest when 80–85% of grains turn golden-yellow. Thresh promptly and dry grain to 12–14% moisture before storage.",
+        ],
+        "te": [
+            "1. విత్తన ఎంపిక: మీ ప్రాంతానికి సరిపడే ధృవీకరించిన రకాలను ఎంచుకోండి (ఉదా: సోనా మసూరి / BPT-5204, MTU-1010). ఎకరాకు 12–15 కిలోల విత్తనాలు అవసరం.",
+            "2. విత్తన శుద్ధి: కార్బెండజిమ్ (2 గ్రా/కిలో) లేదా ట్రైకోడెర్మా విరిడే (4–5 గ్రా/కిలో) తో విత్తన శుద్ధి చేయండి.",
+            "3. నారుమడి తయారీ: ఎత్తైన నారుమడి సిద్ధం చేసి మొలకెత్తిన విత్తనాలను చల్లి తేమగా ఉంచండి. 21–25 రోజుల్లో నారు నాటుటకు సిద్ధమవుతుంది.",
+            "4. ప్రధాన పొలం తయారీ: 2–3 సార్లు దున్ని దమ్ము చేసి సమతలంగా చేయండి. ఎకరాకు 2–4 టన్నుల పశువుల ఎరువు వేయండి.",
+            "5. నాటుట: 15×15 సెం.మీ లేదా 20×15 సెం.మీ దూరంలో గుంతకు 2–3 మొక్కలను నాటండి.",
+            "6. నీటి యాజమాన్యం: పెరుగుదల & పూత దశలో 2–5 సెం.మీ నీరు నిల్వ ఉంచండి. కోతకు 10–15 రోజుల ముందు నీరు తీసివేయండి.",
+            "7. ఎరువుల యాజమాన్యం: నేల పరీక్ష ఆధారంగా నత్రజనిని 3 దఫాలుగా (నాటేటప్పుడు, పిలక దశ 25–30 రోజులు, అంకురం దశ 50–55 రోజులు) వేయండి.",
+            "8. కలుపు & తెగుళ్ల నియంత్రణ: 20 & 40 రోజుల్లో కలుపు తీయండి. కాండం తొలిచే పురుగు, దోమపోటు, అగ్గితెగులు కోసం వారంకోసారి పొలాన్ని పరిశీలించండి.",
+            "9. కోత & నిల్వ: 80–85% గింజలు బంగారు రంగుకు మారినప్పుడు కోసి 12–14% తేమ వచ్చే వరకు ఆరబెట్టి నిల్వ చేయండి.",
+        ],
+        "hi": [
+            "1. बीज चयन: अपने क्षेत्र के अनुसार प्रमाणित किस्में चुनें (जैसे बासमती 1121, पूसा 44, MTU-1010)। प्रति एकड़ 12–15 किग्रा बीज लें।",
+            "2. बीज उपचार: कार्बेन्डाजिम (2 ग्राम/किग्रा) या ट्राइकोडर्मा (4–5 ग्राम/किग्रा) से बीज उपचारित करें।",
+            "3. नर्सरी तैयारी: उठी हुई क्यारी बनाकर अंकुरित बीज बोएं। 21–25 दिन में पौध रोपाई के लिए तैयार हो जाती है।",
+            "4. मुख्य खेत तैयारी: 2–3 बार जुताई कर पडलिंग और समतलीकरण करें। प्रति एकड़ 2–4 टन गोबर की खाद मिलाएं।",
+            "5. रोपाई: 15×15 सेमी या 20×15 सेमी की दूरी पर प्रति स्थान 2–3 पौधे लगाएं।",
+            "6. सिंचाई प्रबंधन: कल्ले फूटने व फूल आने की अवस्था में 2–5 सेमी पानी बनाए रखें। कटाई से 10–15 दिन पहले पानी निकाल दें।",
+            "7. उर्वरक प्रबंधन: मिट्टी जांच के आधार पर नाइट्रोजन को 3 भागों में दें (रोपाई पर, 25–30 दिन, 50–55 दिन)।",
+            "8. खरपतवार व कीट नियंत्रण: 20 व 40 दिन पर निराई करें। तना छेदक, फुदका और झुलसा रोग की नियमित निगरानी करें।",
+            "9. कटाई व भंडारण: 80–85% दाने सुनहरे होने पर कटाई करें और 12–14% नमी तक सुखाकर भंडारण करें।",
+        ],
+    },
+    "Cotton": {
+        "en": [
+            "1. Field Preparation: Deep-plough black/loamy soil and apply 4–5 t/acre well-rotted FYM before monsoon.",
+            "2. Variety & Spacing: Select certified pest-tolerant hybrid seeds. Sow at 90×45 cm or 90×60 cm spacing (1–2 seeds/hill).",
+            "3. Sowing Time: Sow at onset of monsoon when soil has sufficient moisture (June–July in most Indian regions).",
+            "4. Nutrient Management: Split nitrogen at 30, 60, and 90 DAS along with basal phosphorus and potash per soil test.",
+            "5. Irrigation: Provide critical irrigation at squaring, flowering, and boll development; avoid waterlogging.",
+            "6. Pest Scouting: Install pheromone traps for pink bollworm; monitor for whitefly, aphids, and jassids.",
+            "7. Harvesting: Pick fully opened clean cotton bolls in dry morning hours in 3–4 pickings; store in dry gunny bags.",
+        ],
+    },
+    "Wheat": {
+        "en": [
+            "1. Field Prep: Prepare a fine tilth with 2–3 ploughings and level well.",
+            "2. Variety & Sowing: Choose recommended Rabi varieties. Sow in November using a seed drill (~40 kg/acre) at 20–22 cm row spacing.",
+            "3. Irrigation Stages: Key irrigations at Crown Root Initiation (21 DAS), Tillering (40–45 DAS), Jointing, Flowering, Milk, and Dough stages.",
+            "4. Fertilizer: Apply basal P & K + half N at sowing; top-dress remaining N at first irrigation.",
+            "5. Weed & Disease Check: Control Phalaris minor and broad-leaf weeds at 25–30 DAS; watch for yellow/brown rust.",
+            "6. Harvesting: Harvest when stalks turn golden and grain moisture drops below 14%.",
+        ],
+    },
+    "Maize (Corn)": {
+        "en": [
+            "1. Soil Prep: Plough 2–3 times and form ridges/furrows for good drainage.",
+            "2. Sowing: Use hybrid seed (~8 kg/acre) at 60×20 cm spacing and 3–4 cm depth.",
+            "3. Irrigation: Ensure moisture at knee-high, tasseling, silking, and grain-filling stages; never allow standing water.",
+            "4. Fertilizer: Apply NPK in splits (basal, knee-high 25–30 DAS, tasseling 45–50 DAS).",
+            "5. Pest Control: Scout early for Fall Armyworm in the whorl and use recommended integrated control.",
+            "6. Harvest: Harvest when husks dry and grain moisture reaches ~20%, then dry to 12–13% for storage.",
+        ],
+    },
+    "Chilli (Dry Red)": {
+        "en": [
+            "1. Nursery: Raise seedlings on raised beds for 30–35 days; protect with insect-proof net against thrips & virus vectors.",
+            "2. Main Field: Apply 5–6 t/acre FYM, prepare ridges & furrows, and transplant at 60×45 cm spacing.",
+            "3. Watering: Drip or light furrow irrigation every 5–7 days depending on soil; avoid waterlogging to prevent wilt.",
+            "4. Nutrition: Split N & K across flowering and fruiting stages alongside micronutrients (boron/zinc) if deficient.",
+            "5. Pest & Disease Care: Monitor closely for thrips, mites, fruit borer, leaf curl virus, and anthracnose.",
+            "6. Picking: Harvest bright red ripe pods in multiple pickings and sun-dry cleanly to ~10% moisture.",
+        ],
+    },
+    "Tomato": {
+        "en": [
+            "1. Nursery: Sow treated hybrid seeds on raised trays/beds; transplant healthy 25–28 day old seedlings.",
+            "2. Spacing & Staking: Plant at 60×45 cm spacing and stake/trellis indeterminate varieties for airflow.",
+            "3. Irrigation: Drip irrigation works best — keep soil evenly moist to prevent blossom-end rot and cracking.",
+            "4. Nutrition: Balanced basal compost + split NPK & calcium during flowering and fruit set.",
+            "5. Disease Care: Watch for early/late blight, leaf curl virus, and fruit borer; remove infected leaves early.",
+            "6. Harvest: Pick at breaker/red stage depending on transport distance to market.",
+        ],
+    },
+}
+
+
+def _get_cultivation_guide(crop_name: str, language: str) -> dict[str, Any]:
+    lang = _lang_bucket(language)
+    entry = _CULTIVATION_GUIDES.get(crop_name)
+    if entry:
+        steps = entry.get(lang) or entry.get("en") or []
+    else:
+        steps = [
+            f"1. Soil & Field Prep: Test soil pH/NPK, plough 2–3 times, level well, and add 2–4 t/acre compost before sowing {crop_name}.",
+            f"2. Seed & Variety Selection: Choose certified, disease-tolerant {crop_name} seed suited to your local season and rainfall.",
+            "3. Sowing & Spacing: Follow recommended row/plant spacing and sowing depth for healthy airflow and root growth.",
+            "4. Water Management: Irrigate at critical flowering and grain/fruit filling stages; ensure proper drainage to prevent root rot.",
+            "5. Balanced Nutrition: Apply NPK in split doses based on your soil test report rather than dumping all nitrogen at once.",
+            "6. Integrated Pest & Weed Control: Keep the field weed-free in the first 30–40 days and scout weekly for pests or leaf spots.",
+            "7. Harvesting & Storage: Harvest at physiological maturity and dry/grade cleanly before selling at the nearest APMC market.",
+        ]
+    return {"crop": crop_name, "steps": steps}
 
 
 def _compute_pest_risk(wx: Optional[dict]) -> dict[str, Any]:
@@ -529,6 +644,13 @@ async def run_orchestrated_tools(
             for s in scans[:3]
         ]
 
+    # 8.5 Cultivation Guide Tool (step-by-step farming practices)
+    if "cultivation_guide" in intents:
+        tools_used.append("cultivation_guide_tool")
+        guide_crop = mentioned_crops[0] if mentioned_crops else (crops[0].name if crops else "Paddy (Rice)")
+        results["cultivation_guide"] = _get_cultivation_guide(guide_crop, language="en")
+        sources.append({"name": "Rythu Mitra Agronomy Guide", "updated_at": now_iso})
+
     # 9. Government Scheme Tool
     if "schemes" in intents:
         tools_used.append("government_scheme_tool")
@@ -614,8 +736,23 @@ def synthesize_grounded_reply(
         else:
             lines.append(f"📷 Photo received ({image_label}). Enable GEMINI_API_KEY for full vision diagnosis. Based on live farm telemetry:")
 
-    # Weather section
-    wx = data.get("weather")
+    # Cultivation Guide (put RIGHT at the top when farmer asked for steps/how to farm!)
+    guide = data.get("cultivation_guide")
+    if guide:
+        guide_crop = guide.get("crop") or "Paddy (Rice)"
+        localized = _get_cultivation_guide(guide_crop, language)
+        if lang == "te":
+            lines.append(f"🌾 **{guide_crop} సాగు విధానం (దశలవారీగా):**")
+        elif lang == "hi":
+            lines.append(f"🌾 **{guide_crop} की खेती के चरण (Step-by-Step):**")
+        else:
+            lines.append(f"🌾 **Step-by-Step Guide for {guide_crop} Farming:**")
+        lines.extend(localized["steps"])
+        lines.append("")
+
+    # Only include weather section if the farmer asked about weather/spray/irrigation/recommend/pest
+    show_weather = bool(set(data.get("intents") or []) & {"weather", "fertilizer_irrigation", "pest_risk", "recommend"})
+    wx = data.get("weather") if show_weather else None
     if wx:
         loc = wx.get("location")
         t = wx.get("temp_c")
