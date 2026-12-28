@@ -16,7 +16,12 @@ import httpx
 
 logger = logging.getLogger("rythu_mitra.gemini")
 _TIMEOUT = 15.0
-_DEFAULT_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.0-flash")
+_DEFAULT_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-flash-latest",
+    "gemini-2.5-flash",
+)
 
 
 def _live_disabled() -> bool:
