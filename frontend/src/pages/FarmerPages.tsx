@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   api,
+  API_BASE,
   CalendarActivityItem,
   CommunityPostItem,
   ConversationItem,
@@ -1880,6 +1881,7 @@ export function AssistantPage({
   const [speakingId, setSpeakingId] = useState<number | string | null>(null);
   const [attachedImage, setAttachedImage] = useState<File | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -2003,21 +2005,66 @@ export function AssistantPage({
   };
 
   const speakMessage = (id: number | string, content: string) => {
-    if (!("speechSynthesis" in window)) {
-      notify("Read-aloud is not supported in this browser");
-      return;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (ttsAudioRef.current) {
+      ttsAudioRef.current.pause();
+      ttsAudioRef.current.currentTime = 0;
+      ttsAudioRef.current = null;
     }
-    window.speechSynthesis.cancel();
     if (speakingId === id) {
       setSpeakingId(null);
       return;
     }
-    const utter = new SpeechSynthesisUtterance(content);
-    utter.lang = langToLocale[language] || "en-IN";
-    utter.onend = () => setSpeakingId(null);
-    utter.onerror = () => setSpeakingId(null);
-    setSpeakingId(id);
-    window.speechSynthesis.speak(utter);
+
+    const spokenText = content
+      .replace(/\*\*/g, "")
+      .replace(/[•📌🌤️💧🌱📈💰🛡️🏛️🌾📷ℹ️]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 480);
+
+    const locale = langToLocale[language] || "en-IN";
+    const langPrefix = locale.split("-")[0].toLowerCase();
+
+    const playServerTts = () => {
+      const ttsUrl = `${API_BASE}/api/v1/assistant/tts?lang=${encodeURIComponent(langPrefix)}&text=${encodeURIComponent(spokenText)}`;
+      const audio = new Audio(ttsUrl);
+      ttsAudioRef.current = audio;
+      setSpeakingId(id);
+      audio.onended = () => {
+        setSpeakingId(null);
+        if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
+      };
+      audio.onerror = () => {
+        setSpeakingId(null);
+        if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
+        notify(`Voice playback unavailable for ${language}`);
+      };
+      audio.play().catch(() => {
+        setSpeakingId(null);
+        notify(`Click Listen again to enable ${language} audio`);
+      });
+    };
+
+    // Prefer a matching native voice installed on the device; otherwise stream real regional MP3 TTS
+    if ("speechSynthesis" in window) {
+      const voices = window.speechSynthesis.getVoices();
+      const matchedVoice =
+        voices.find((v) => v.lang.toLowerCase() === locale.toLowerCase()) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+      if (matchedVoice) {
+        const utter = new SpeechSynthesisUtterance(spokenText);
+        utter.lang = matchedVoice.lang;
+        utter.voice = matchedVoice;
+        utter.onend = () => setSpeakingId(null);
+        utter.onerror = () => playServerTts();
+        setSpeakingId(id);
+        window.speechSynthesis.speak(utter);
+        return;
+      }
+    }
+
+    playServerTts();
   };
 
   const saveReplyToCalendar = async (content: string) => {
