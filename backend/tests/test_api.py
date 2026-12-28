@@ -994,3 +994,28 @@ def test_autonomous_ai_agent_orchestration(client: TestClient, monkeypatch):
     assert "crop_price_tool" in prof_body["tools_used"]
     assert "Profit Estimate" in prof_body["conversation"]["messages"][-1]["content"]
     assert "Cotton" in prof_body["conversation"]["messages"][-1]["content"]
+
+    # 4. Exact user prompt: "give the steps for rice crop framing" (typo included!)
+    steps_en = client.post(
+        f"/api/v1/assistant/conversations/{conv_id}/messages",
+        headers=headers,
+        json={"content": "give the steps for rice crop framing", "language": "English"},
+    )
+    assert steps_en.status_code == 200
+    s_body = steps_en.json()
+    assert "cultivation_guide_tool" in s_body["tools_used"]
+    s_reply = s_body["conversation"]["messages"][-1]["content"]
+    assert "Step-by-Step Guide for Paddy (Rice) Farming" in s_reply
+    assert "Seed & Variety Selection" in s_reply
+    assert "Transplanting" in s_reply
+    assert "Harvesting & Storage" in s_reply
+    assert "Live Weather (" not in s_reply
+    assert "Market Prices (" not in s_reply
+
+    steps_te = client.post(
+        f"/api/v1/assistant/conversations/{conv_id}/messages",
+        headers=headers,
+        json={"content": "give the steps for rice crop framing", "language": "తెలుగు"},
+    )
+    assert steps_te.status_code == 200
+    assert "సాగు విధానం" in steps_te.json()["conversation"]["messages"][-1]["content"]
