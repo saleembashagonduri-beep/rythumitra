@@ -364,6 +364,61 @@ export function Home({ go }: { go: (p: PageId) => void }) {
           Create your free account
         </Button>
       </section>
+
+      <section
+        style={{
+          padding: "40px 24px",
+          textAlign: "center",
+          background: "#f8faf8",
+          borderTop: "1px solid #e5e7eb",
+        }}
+      >
+        <span
+          className="eyebrow"
+          style={{ display: "inline-block", marginBottom: 14, color: "#15803d" }}
+        >
+          DEVELOPED BY
+        </span>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "center",
+            gap: 16,
+          }}
+        >
+          <div
+            style={{
+              background: "#ffffff",
+              border: "1px solid #d1fae5",
+              borderRadius: 12,
+              padding: "14px 24px",
+              minWidth: 210,
+              boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
+              fontWeight: 600,
+              color: "#111827",
+              fontSize: 16,
+            }}
+          >
+            1. Saleem Basha G
+          </div>
+          <div
+            style={{
+              background: "#ffffff",
+              border: "1px solid #d1fae5",
+              borderRadius: 12,
+              padding: "14px 24px",
+              minWidth: 210,
+              boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
+              fontWeight: 600,
+              color: "#111827",
+              fontSize: 16,
+            }}
+          >
+            2. Sai Likith
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
@@ -397,7 +452,9 @@ export function Footer({ go }: { go: (p: PageId) => void }) {
         <button onClick={() => go("admin")}>Admin portal</button>
         <button onClick={() => go("schemes")}>Schemes</button>
       </div>
-      <small>© 2026 Rythu Mitra Technologies. Growing a smarter world.</small>
+      <small>
+        © 2026 Rythu Mitra Technologies. Developed by 1. Saleem Basha G &amp; 2. Sai Likith.
+      </small>
     </footer>
   );
 }
