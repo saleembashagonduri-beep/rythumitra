@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from agronomy import generate_mitra_reply
+from ai_agent import run_orchestrated_tools, synthesize_grounded_reply
 from auth import get_current_user
 from database import get_db
 from gemini_ai import gemini_configured, generate_gemini_chat_reply
@@ -89,10 +90,22 @@ async def create_conversation(
     )
     db.add(conv)
     await db.flush()
+    welcome_map = {
+        "తెలుగు": f"నమస్కారం {first_name}. ఈరోజు మీ పొలం, వాతావరణం, మార్కెట్ ధరలు, పంట వ్యాధులు లేదా ప్రభుత్వ పథకాల గురించి ఏదైనా అడగండి.",
+        "हिन्दी": f"नमस्ते {first_name}। आज अपने खेत, मौसम, मंडी भाव, फसल रोग या सरकारी योजनाओं के बारे में कुछ भी पूछें।",
+        "தமிழ்": f"வணக்கம் {first_name}. இன்று உங்கள் பண்ணை, வானிலை, சந்தை விலை அல்லது அரசு திட்டங்கள் பற்றி கேளுங்கள்.",
+        "ಕನ್ನಡ": f"ನಮಸ್ಕಾರ {first_name}. ಇಂದು ನಿಮ್ಮ ಕೃಷಿಭೂಮಿ, ಹವಾಮಾನ, ಮಾರುಕಟ್ಟೆ ಬೆಲೆ ಅಥವಾ ಸರ್ಕಾರಿ ಯೋಜನೆಗಳ ಬಗ್ಗೆ ಕೇಳಿ.",
+        "मराठी": f"नमस्कार {first_name}. आज तुमचे शेत, हवामान, बाजार भाव किंवा सरकारी योजनांबद्दल काहीही विचारा.",
+        "Kiswahili": f"Habari {first_name}. Uliza chochote kuhusu shamba lako, hali ya hewa, bei za soko au mipango ya serikali leo.",
+    }
+    welcome_text = welcome_map.get(
+        payload.language,
+        f"Good morning, {first_name}. How can I help with your farm today?",
+    )
     welcome = AiMessage(
         conversation_id=conv.id,
         role="assistant",
-        content=f"Good morning, {first_name}. How can I help with your farm today?",
+        content=welcome_text,
     )
     db.add(welcome)
     await db.commit()
@@ -153,8 +166,21 @@ async def _run_farmer_chat_turn(
         )
     ).scalars().all()
 
-    loc = ", ".join(p for p in [current_user.district, current_user.country] if p) or "India"
-    live_wx = await fetch_live_weather(loc)
+    knowledge = (await db.execute(select(KnowledgeArticle).limit(12))).scalars().all()
+    orchestration = await run_orchestrated_tools(
+        prompt=prompt_text,
+        user_state=current_user.state or "",
+        user_district=current_user.district or "",
+        user_country=current_user.country or "India",
+        crops=crops,
+        soil_sample=soil,
+        schemes=schemes,
+        scans=scans,
+        activities=activities,
+        knowledge_articles=knowledge,
+        has_image=bool(image_bytes),
+    )
+    live_wx = (orchestration.get("data") or {}).get("weather")
     gem = await generate_gemini_chat_reply(
         prompt=prompt_text,
         user_name=current_user.full_name,
@@ -172,25 +198,21 @@ async def _run_farmer_chat_turn(
         scans=scans,
         image_bytes=image_bytes,
         mime_type=mime_type,
+        orchestration=orchestration,
     )
     if gem:
         reply_text, model_name = gem
-        ai_provider = f"Gemini ({model_name})"
+        ai_provider = f"Gemini Agent ({model_name})"
     else:
-        reply_text = generate_mitra_reply(
-            prompt_text,
-            current_user.full_name,
-            crops,
-            weather,
-            soil,
-            markets,
+        reply_text = synthesize_grounded_reply(
+            prompt=prompt_text,
+            user_name=current_user.full_name,
+            language=reply_lang,
+            orchestration=orchestration,
+            crops=crops,
+            image_label=image_label,
         )
-        if image_label:
-            reply_text = (
-                f"Photo received ({image_label}). Set GEMINI_API_KEY in Vercel to enable live Gemini Vision "
-                f"diagnosis in chat. Meanwhile, here is your farm advisory:\n{reply_text}"
-            )
-        ai_provider = "Agronomy Fallback"
+        ai_provider = "Mitra Live-Tool Agent"
 
     ai_msg = AiMessage(conversation_id=conv.id, role="assistant", content=reply_text)
     db.add(ai_msg)
@@ -208,7 +230,12 @@ async def _run_farmer_chat_turn(
         .where(AiConversation.id == conv.id)
         .execution_options(populate_existing=True)
     )
-    return {"conversation": serialize_conv(updated.scalar_one()), "ai_provider": ai_provider}
+    return {
+        "conversation": serialize_conv(updated.scalar_one()),
+        "ai_provider": ai_provider,
+        "tools_used": orchestration.get("tools_used", []),
+        "sources": orchestration.get("sources", []),
+    }
 
 
 @router.post("/assistant/conversations/{conv_id}/messages")
