@@ -129,6 +129,29 @@ export function Home({ go }: { go: (p: PageId) => void }) {
           <span className="eyebrow light">
             <span className="live-dot" /> AI-POWERED GLOBAL AGRICULTURE
           </span>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+              marginTop: 10,
+              marginBottom: 4,
+              padding: "6px 14px",
+              borderRadius: 999,
+              background: "rgba(16, 185, 129, 0.16)",
+              border: "1px solid rgba(134, 239, 172, 0.45)",
+              color: "#ecfdf5",
+              fontSize: 13,
+              fontWeight: 600,
+              letterSpacing: "0.02em",
+            }}
+          >
+            <span style={{ color: "#86efac", fontWeight: 700 }}>DEVELOPED BY</span>
+            <span>1. Saleem Basha G</span>
+            <span style={{ opacity: 0.6 }}>·</span>
+            <span>2. Sai Likith</span>
+          </div>
           <h1>
             Empowering Farmers.
             <br />
